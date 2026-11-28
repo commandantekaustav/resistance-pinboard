@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -24,16 +25,20 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.outlined.CenterFocusStrong
 import androidx.compose.material.icons.outlined.CheckCircleOutline
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -52,14 +57,18 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.model.BrainDumpItem
+import com.example.data.model.EnergyLevel
 import com.example.data.model.Project
 import com.example.data.model.SprintTask
 import com.example.data.model.TaskPriority
 import com.example.data.model.TaskStatus
+import com.example.ui.theme.AtisaHairlineCard
 import com.example.viewmodel.RoleCapabilities
 
 private enum class TaskFilter(val label: String) {
     ALL("All"),
+    QUICK_WINS("Quick ≤10m"),
     TODO("To Do"),
     IN_PROGRESS("Doing"),
     MILESTONES("Milestones"),
@@ -70,12 +79,17 @@ private enum class TaskFilter(val label: String) {
 fun TasksScreen(
     project: Project?,
     tasks: List<SprintTask>,
+    brainDumps: List<BrainDumpItem>,
+    currentUserId: String,
     capabilities: RoleCapabilities,
     formatDeadline: (Long) -> String,
     onUpdateStatus: (SprintTask, TaskStatus) -> Unit,
     onToggleSubstep: (SprintTask, String) -> Unit,
     onPinFocus: (SprintTask) -> Unit,
-    onDeleteTask: (SprintTask) -> Unit
+    onDeleteTask: (SprintTask) -> Unit,
+    onTriageBrainDumpToTask: (BrainDumpItem, EnergyLevel) -> Unit,
+    onTriageBrainDumpToCompliance: (BrainDumpItem) -> Unit,
+    onDismissBrainDump: (BrainDumpItem) -> Unit
 ) {
     var selectedFilter by remember { mutableStateOf(TaskFilter.ALL) }
     var expandedTaskId by remember { mutableStateOf<String?>(null) }
@@ -83,7 +97,7 @@ fun TasksScreen(
     if (project == null) {
         Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
             Text(
-                text = "Create or join a project from Focus to manage sprint tasks.",
+                text = "Create or join an Atisa workspace from Focus to manage tasks.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -94,6 +108,7 @@ fun TasksScreen(
     val filtered = remember(tasks, selectedFilter) {
         when (selectedFilter) {
             TaskFilter.ALL -> tasks
+            TaskFilter.QUICK_WINS -> tasks.filter { it.taskEnergy == EnergyLevel.QUICK_WIN && it.taskStatus != TaskStatus.DONE }
             TaskFilter.TODO -> tasks.filter { it.taskStatus == TaskStatus.TODO }
             TaskFilter.IN_PROGRESS -> tasks.filter { it.taskStatus == TaskStatus.IN_PROGRESS }
             TaskFilter.MILESTONES -> tasks.filter { it.milestone }
@@ -117,12 +132,12 @@ fun TasksScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Sprint Tasks",
+                            text = "Execution Board",
                             style = MaterialTheme.typography.headlineMedium
                         )
                         if (!capabilities.canEditContent) {
                             Surface(
-                                shape = RoundedCornerShape(50),
+                                shape = RoundedCornerShape(6.dp),
                                 color = MaterialTheme.colorScheme.surfaceContainerHigh
                             ) {
                                 Row(
@@ -131,7 +146,7 @@ fun TasksScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Icon(Icons.Outlined.Lock, contentDescription = null, modifier = Modifier.size(14.dp))
-                                    Text("View only", style = MaterialTheme.typography.labelSmall)
+                                    Text("Read-only", style = MaterialTheme.typography.labelSmall)
                                 }
                             }
                         }
@@ -155,15 +170,26 @@ fun TasksScreen(
                 }
             }
 
+            // Working-Memory Brain-Dump Triage Tray
+            if (brainDumps.isNotEmpty() && capabilities.canEditContent) {
+                item {
+                    BrainDumpTriageTray(
+                        dumps = brainDumps,
+                        onConvertToTask = onTriageBrainDumpToTask,
+                        onConvertToCompliance = onTriageBrainDumpToCompliance,
+                        onDismiss = onDismissBrainDump
+                    )
+                }
+            }
+
             if (filtered.isEmpty()) {
                 item {
-                    Surface(
-                        shape = MaterialTheme.shapes.large,
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    AtisaHairlineCard(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
-                            modifier = Modifier.padding(24.dp),
+                            modifier = Modifier.padding(22.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text(
@@ -171,7 +197,7 @@ fun TasksScreen(
                                 style = MaterialTheme.typography.titleMedium
                             )
                             Text(
-                                text = "Tap + to break down a small, achievable step for your team.",
+                                text = "Tap + to scope one concrete, low-friction step with micro-actions and an if-stuck fallback.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -185,6 +211,7 @@ fun TasksScreen(
                         expanded = expandedTaskId == task.id,
                         deadlineLabel = formatDeadline(task.dueDateMs),
                         canEdit = capabilities.canEditContent,
+                        canDelete = capabilities.canEditContent && project.canDeleteTask(currentUserId, task.creatorId),
                         onToggleExpand = {
                             expandedTaskId = if (expandedTaskId == task.id) null else task.id
                         },
@@ -209,11 +236,82 @@ fun TasksScreen(
 }
 
 @Composable
+private fun BrainDumpTriageTray(
+    dumps: List<BrainDumpItem>,
+    onConvertToTask: (BrainDumpItem, EnergyLevel) -> Unit,
+    onConvertToCompliance: (BrainDumpItem) -> Unit,
+    onDismiss: (BrainDumpItem) -> Unit
+) {
+    AtisaHairlineCard(
+        containerColor = MaterialTheme.colorScheme.surface,
+        borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.4f),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = "PARKED THOUGHTS (${dumps.size}) — TRIAGE WITHOUT OVERWHELM",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary
+            )
+            dumps.take(5).forEachIndexed { idx, dump ->
+                if (idx > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = dump.text,
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(
+                            onClick = { onDismiss(dump) },
+                            modifier = Modifier.size(28.dp)
+                        ) {
+                            Icon(Icons.Outlined.Close, contentDescription = "Dismiss parked thought", modifier = Modifier.size(16.dp))
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilledTonalButton(
+                            onClick = { onConvertToTask(dump, EnergyLevel.QUICK_WIN) },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            modifier = Modifier.height(32.dp)
+                        ) {
+                            Text("→ Quick ≤10m", style = MaterialTheme.typography.labelMedium)
+                        }
+                        OutlinedButton(
+                            onClick = { onConvertToTask(dump, EnergyLevel.FLOW) },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            modifier = Modifier.height(32.dp)
+                        ) {
+                            Text("→ Flow Task", style = MaterialTheme.typography.labelMedium)
+                        }
+                        OutlinedButton(
+                            onClick = { onConvertToCompliance(dump) },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            modifier = Modifier.height(32.dp)
+                        ) {
+                            Text("→ Compliance", style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun TaskItemCard(
     task: SprintTask,
     expanded: Boolean,
     deadlineLabel: String,
     canEdit: Boolean,
+    canDelete: Boolean,
     onToggleExpand: () -> Unit,
     onCycleStatus: () -> Unit,
     onToggleSubstep: (String) -> Unit,
@@ -221,14 +319,18 @@ private fun TaskItemCard(
     onDelete: () -> Unit
 ) {
     val isDone = task.taskStatus == TaskStatus.DONE
-    Surface(
+    AtisaHairlineCard(
         shape = MaterialTheme.shapes.medium,
-        color = if (task.focused && !isDone) {
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f)
+        containerColor = if (task.focused && !isDone) {
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.22f)
         } else {
             MaterialTheme.colorScheme.surface
         },
-        tonalElevation = 1.dp,
+        borderColor = if (task.focused && !isDone) {
+            MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+        } else {
+            MaterialTheme.colorScheme.outlineVariant
+        },
         modifier = Modifier
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.medium)
@@ -291,7 +393,7 @@ private fun TaskItemCard(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "${task.taskStatus.label} · ${task.estimateMinutes}m · $deadlineLabel",
+                            text = "${task.taskEnergy.shortBadge} · ${task.taskStatus.label} · ${task.estimateMinutes}m · $deadlineLabel",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -331,9 +433,24 @@ private fun TaskItemCard(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                    if (task.ifStuckPlan.isNotBlank()) {
+                        Surface(
+                            shape = MaterialTheme.shapes.small,
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "IF BLOCKED → ${task.ifStuckPlan}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
                     if (task.assigneeName.isNotBlank()) {
                         Text(
-                            text = "Assigned to ${task.assigneeName} · Priority: ${task.taskPriority.label}",
+                            text = "Owner: ${task.assigneeName} · Priority: ${task.taskPriority.label}",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -361,7 +478,7 @@ private fun TaskItemCard(
                             }
                         }
                     }
-                    if (canEdit) {
+                    if (canDelete) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.End
@@ -388,6 +505,8 @@ fun CreateTaskDialog(
         title: String,
         description: String,
         priority: TaskPriority,
+        energyLevel: EnergyLevel,
+        ifStuckPlan: String,
         assigneeUid: String,
         assigneeName: String,
         daysUntilDue: Int,
@@ -400,15 +519,22 @@ fun CreateTaskDialog(
     var title by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
     var priority by remember { mutableStateOf(TaskPriority.MEDIUM) }
+    var energyLevel by remember { mutableStateOf(EnergyLevel.FLOW) }
+    var ifStuckPlan by remember { mutableStateOf("") }
     var estimateMinutes by remember { mutableStateOf(25) }
     var daysUntilDueText by remember { mutableStateOf("2") }
     var milestone by remember { mutableStateOf(false) }
     var focused by remember { mutableStateOf(false) }
     var substepsRaw by remember { mutableStateOf("") }
+    val assignableMembers = remember(project, currentUserId) {
+        project.memberUids.filter { uid -> project.canAssignTaskTo(currentUserId, uid) }
+            .ifEmpty { listOf(currentUserId) }
+    }
+    var selectedAssigneeUid by remember(project.id, currentUserId) { mutableStateOf(currentUserId) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("New Sprint Step", style = MaterialTheme.typography.headlineSmall) },
+        title = { Text("New Execution Step", style = MaterialTheme.typography.headlineSmall) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -417,29 +543,58 @@ fun CreateTaskDialog(
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it.take(120) },
-                    label = { Text("Task title") },
-                    placeholder = { Text("Keep it small & specific") },
+                    label = { Text("Concrete action title") },
+                    placeholder = { Text("Start with a verb, e.g. Wire DPDP consent check") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("task_title_input")
                 )
-                OutlinedTextField(
-                    value = description,
-                    onValueChange = { description = it.take(1000) },
-                    label = { Text("Notes (optional)") },
-                    maxLines = 2,
-                    modifier = Modifier.fillMaxWidth()
-                )
+
+                Text("Cognitive Energy / Spoon State", style = MaterialTheme.typography.labelMedium)
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    EnergyLevel.entries.forEach { lvl ->
+                        FilterChip(
+                            selected = energyLevel == lvl,
+                            onClick = {
+                                energyLevel = lvl
+                                if (lvl == EnergyLevel.QUICK_WIN) estimateMinutes = 10
+                                else if (lvl == EnergyLevel.DEEP_WORK && estimateMinutes < 45) estimateMinutes = 45
+                            },
+                            label = { Text(lvl.shortBadge) }
+                        )
+                    }
+                }
+
                 OutlinedTextField(
                     value = substepsRaw,
                     onValueChange = { substepsRaw = it.take(600) },
-                    label = { Text("Micro-steps (one per line)") },
-                    placeholder = { Text("Sketch wireframe\nWire repository\nVerify offline") },
+                    label = { Text("Micro-steps (first line = 2m Ignition starter)") },
+                    placeholder = { Text("Open file & stub interface\nAdd unit test\nVerify offline sync") },
                     minLines = 2,
                     maxLines = 4,
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                Text("Effort block (ADHD-friendly)", style = MaterialTheme.typography.labelMedium)
+                OutlinedTextField(
+                    value = ifStuckPlan,
+                    onValueChange = { ifStuckPlan = it.take(240) },
+                    label = { Text("If-Stuck Plan (Implementation Intention)") },
+                    placeholder = { Text("e.g. Ship hardcoded mock first or ping @Lead") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                OutlinedTextField(
+                    value = description,
+                    onValueChange = { description = it.take(1000) },
+                    label = { Text("Context notes (optional)") },
+                    maxLines = 2,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Text("Effort block", style = MaterialTheme.typography.labelMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(10, 25, 45, 60).forEach { mins ->
                         FilterChip(
@@ -460,10 +615,28 @@ fun CreateTaskDialog(
                     }
                 }
 
+                if (assignableMembers.size > 1) {
+                    Text("Assign to (by hierarchy rank)", style = MaterialTheme.typography.labelMedium)
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        assignableMembers.forEach { uid ->
+                            val memberName = project.memberNames[uid] ?: if (uid == currentUserId) currentUserName else "Teammate"
+                            val memberRank = project.rankFor(uid)
+                            FilterChip(
+                                selected = selectedAssigneeUid == uid,
+                                onClick = { selectedAssigneeUid = uid },
+                                label = { Text("$memberName (R$memberRank)") }
+                            )
+                        }
+                    }
+                }
+
                 OutlinedTextField(
                     value = daysUntilDueText,
                     onValueChange = { daysUntilDueText = it.filter { ch -> ch.isDigit() }.take(3) },
-                    label = { Text("Due in days") },
+                    label = { Text("Target window (days)") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -476,7 +649,7 @@ fun CreateTaskDialog(
                     Column(modifier = Modifier.weight(1f)) {
                         Text("Mark as Milestone", style = MaterialTheme.typography.titleSmall)
                         Text(
-                            "Triggers automated team email on completion",
+                            "Prepares automated team digest on completion",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -493,7 +666,7 @@ fun CreateTaskDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Pin to Focus Now", style = MaterialTheme.typography.titleSmall)
+                    Text("Lock into Focus Now", style = MaterialTheme.typography.titleSmall)
                     Switch(checked = focused, onCheckedChange = { focused = it })
                 }
             }
@@ -502,12 +675,16 @@ fun CreateTaskDialog(
             Button(
                 onClick = {
                     val days = daysUntilDueText.toIntOrNull()?.coerceIn(1, 365) ?: 2
+                    val assigneeName = project.memberNames[selectedAssigneeUid]
+                        ?: if (selectedAssigneeUid == currentUserId) currentUserName else "Teammate"
                     onCreate(
                         title,
                         description,
                         priority,
-                        currentUserId,
-                        project.memberNames[currentUserId] ?: currentUserName,
+                        energyLevel,
+                        ifStuckPlan,
+                        selectedAssigneeUid,
+                        assigneeName,
                         days,
                         estimateMinutes,
                         milestone,
@@ -519,7 +696,7 @@ fun CreateTaskDialog(
                 enabled = title.isNotBlank(),
                 modifier = Modifier.testTag("confirm_create_task_button")
             ) {
-                Text("Add Task")
+                Text("Add Step")
             }
         },
         dismissButton = {

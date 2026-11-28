@@ -368,3 +368,151 @@ test("RBAC enforcement: OWNER & EDITOR write tasks/files; VIEWER is strictly rea
       .get()
   );
 });
+
+// --- 5. ATISA STARTUP OPS (LEDGER, COMPLIANCE, BRAIN DUMPS & BODY-DOUBLING PRESENCE) ---
+test("Atisa Ops: Ledger, Compliance, Brain-Dumps, and self-scoped Focus Presence enforce strict RBAC", async () => {
+  const allMembers = [OWNER_UID, EDITOR_UID, VIEWER_UID];
+
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const adminDb = ctx.firestore();
+    await adminDb.collection("projects").doc("proj_atisa").set({
+      ...validProjectPayload(OWNER_UID, "ATISA9"),
+      cashReserveInr: 500000,
+      usdToInrRate: 84.5,
+      shippedMomentumCount: 3,
+      activeFocusSessions: {},
+      memberUids: allMembers,
+      roles: {
+        [OWNER_UID]: "OWNER",
+        [EDITOR_UID]: "EDITOR",
+        [VIEWER_UID]: "VIEWER",
+      },
+      memberNames: {
+        [OWNER_UID]: "Alice",
+        [EDITOR_UID]: "Bob",
+        [VIEWER_UID]: "Carol",
+      },
+    });
+  });
+
+  const ownerDb = testEnv.authenticatedContext(OWNER_UID).firestore();
+  const editorDb = testEnv.authenticatedContext(EDITOR_UID).firestore();
+  const viewerDb = testEnv.authenticatedContext(VIEWER_UID).firestore();
+  const outsiderDb = testEnv.authenticatedContext(OUTSIDER_UID).firestore();
+
+  // Editor sets their OWN focus presence and increments shippedMomentumCount -> SUCCEEDS
+  await assertSucceeds(
+    editorDb.collection("projects").doc("proj_atisa").update({
+      [`activeFocusSessions.${EDITOR_UID}`]: {
+        uid: EDITOR_UID,
+        userName: "Bob",
+        taskTitle: "DPDP PII scrubber",
+        mode: "IGNITION_2M",
+        startedAtMs: Date.now(),
+      },
+      shippedMomentumCount: 4,
+      updatedAt: pastDate(200),
+    })
+  );
+
+  // Editor tries to spoof Owner's focus presence -> FAILS
+  await assertFails(
+    editorDb.collection("projects").doc("proj_atisa").update({
+      [`activeFocusSessions.${OWNER_UID}`]: {
+        uid: OWNER_UID,
+        userName: "Fake Alice",
+        taskTitle: "Spoof",
+        mode: "FOCUS",
+        startedAtMs: Date.now(),
+      },
+      updatedAt: pastDate(150),
+    })
+  );
+
+  // Editor tries to decrement shippedMomentumCount -> FAILS
+  await assertFails(
+    editorDb.collection("projects").doc("proj_atisa").update({
+      shippedMomentumCount: 1,
+      updatedAt: pastDate(100),
+    })
+  );
+
+  // Owner logs a Ledger entry -> SUCCEEDS; Viewer cannot write -> FAILS; Viewer can read -> SUCCEEDS
+  const ledgerPayload = {
+    projectId: "proj_atisa",
+    creatorId: OWNER_UID,
+    title: "Gemini API Production",
+    category: "LLM_API",
+    amount: 250,
+    currency: "USD",
+    recurringMonthly: true,
+    creditRemaining: 0,
+    expiryDateMs: 0,
+    tdsApplicable: false,
+    tdsRatePercent: 0,
+    gstIncluded: false,
+    msmeVendor: false,
+    vendorInvoiceMs: 0,
+    paid: true,
+    notes: "Monthly token burn",
+    memberUids: allMembers,
+    createdAt: pastDate(2000),
+    updatedAt: pastDate(2000),
+  };
+
+  await assertSucceeds(
+    ownerDb.collection("projects").doc("proj_atisa").collection("ledger").doc("led_1").set(ledgerPayload)
+  );
+  await assertFails(
+    viewerDb.collection("projects").doc("proj_atisa").collection("ledger").doc("led_2").set({
+      ...ledgerPayload,
+      creatorId: VIEWER_UID,
+    })
+  );
+  await assertSucceeds(
+    viewerDb
+      .collection("projects")
+      .doc("proj_atisa")
+      .collection("ledger")
+      .where("memberUids", "array-contains", VIEWER_UID)
+      .get()
+  );
+
+  // Editor creates Compliance checkpoint & Brain-Dump -> SUCCEEDS; Outsider blocked -> FAILS
+  await assertSucceeds(
+    editorDb.collection("projects").doc("proj_atisa").collection("compliance").doc("comp_1").set({
+      projectId: "proj_atisa",
+      creatorId: EDITOR_UID,
+      title: "DPDP Sec 6 Consent Notice",
+      pillar: "DPDP_AI",
+      status: "PENDING",
+      mandatoryStage: "Pre-Launch",
+      dueDateMs: Date.now() + 86400000,
+      assigneeUid: EDITOR_UID,
+      assigneeName: "Bob",
+      evidenceUrl: "",
+      notes: "Multilingual notice",
+      memberUids: allMembers,
+      createdAt: pastDate(1500),
+      updatedAt: pastDate(1500),
+    })
+  );
+
+  await assertSucceeds(
+    editorDb.collection("projects").doc("proj_atisa").collection("brain_dumps").doc("dump_1").set({
+      projectId: "proj_atisa",
+      creatorId: EDITOR_UID,
+      creatorName: "Bob",
+      text: "Check AWS Activate expiry before Friday eval run",
+      triaged: false,
+      triagedTo: "",
+      memberUids: allMembers,
+      createdAt: pastDate(1000),
+      updatedAt: pastDate(1000),
+    })
+  );
+
+  await assertFails(
+    outsiderDb.collection("projects").doc("proj_atisa").collection("compliance").doc("comp_1").get()
+  );
+});

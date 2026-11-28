@@ -50,6 +50,7 @@ import com.example.data.model.WidgetStyle
 import com.example.data.model.WidgetTheme
 import com.example.notifications.AdhdReminderScheduler
 import com.example.notifications.MilestoneNotifier
+import com.example.ui.theme.AtisaHairlineCard
 import com.example.widget.ClearSprintWidgetProvider
 
 @Composable
@@ -82,10 +83,9 @@ fun FocusAndWidgetPanel(
 
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         // 1. Dark Mode & Visual Comfort
-        Surface(
+        AtisaHairlineCard(
             shape = MaterialTheme.shapes.large,
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 1.dp,
+            containerColor = MaterialTheme.colorScheme.surface,
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
@@ -113,10 +113,9 @@ fun FocusAndWidgetPanel(
         }
 
         // 2. ADHD-Friendly Reminders & Focus Blocks
-        Surface(
+        AtisaHairlineCard(
             shape = MaterialTheme.shapes.large,
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 1.dp,
+            containerColor = MaterialTheme.colorScheme.surface,
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
@@ -180,10 +179,9 @@ fun FocusAndWidgetPanel(
         }
 
         // 3. Automated Milestone Email Notifications (Zero-Cost)
-        Surface(
+        AtisaHairlineCard(
             shape = MaterialTheme.shapes.large,
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 1.dp,
+            containerColor = MaterialTheme.colorScheme.surface,
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
@@ -238,10 +236,9 @@ fun FocusAndWidgetPanel(
 
         // 4. Customizable Home Screen Widget + Live Preview
         val widgetCfg = settings.widgetConfig
-        Surface(
+        AtisaHairlineCard(
             shape = MaterialTheme.shapes.large,
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 1.dp,
+            containerColor = MaterialTheme.colorScheme.surface,
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
@@ -259,7 +256,7 @@ fun FocusAndWidgetPanel(
                 // Live Preview of Home Screen Widget
                 WidgetLivePreviewCard(
                     config = widgetCfg,
-                    projectName = project?.name ?: "ClearSprint",
+                    projectName = project?.name ?: "Atisa",
                     focusTitle = focusTaskTitle,
                     progressPct = sprintProgressPct,
                     deadlineLabel = deadlineLabel
@@ -315,7 +312,7 @@ fun FocusAndWidgetPanel(
                         val pinned = ClearSprintWidgetProvider.requestPinWidget(context)
                         onShowMessage(
                             if (pinned) "Pin widget prompt opened!"
-                            else "Add ClearSprint from your Android launcher's Widgets menu."
+                            else "Add Atisa Focus from your Android launcher's Widgets menu."
                         )
                     },
                     modifier = Modifier.fillMaxWidth().testTag("pin_home_widget_button")

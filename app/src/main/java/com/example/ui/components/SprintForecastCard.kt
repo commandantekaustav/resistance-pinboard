@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import com.example.data.model.SprintTask
 import com.example.domain.ForecastStatus
 import com.example.domain.SprintForecast
+import com.example.ui.theme.AtisaHairlineCard
 import com.example.ui.theme.MonoFontFamily
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -89,10 +90,9 @@ fun SprintForecastCard(
         }
     }
 
-    Surface(
+    AtisaHairlineCard(
         shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 1.dp,
+        containerColor = MaterialTheme.colorScheme.surface,
         modifier = Modifier
             .fillMaxWidth()
             .testTag("sprint_forecast_card")

@@ -1,17 +1,18 @@
 <resources>
-    <string name="app_name">ClearSprint</string>
-    <string name="widget_label">ClearSprint Focus</string>
-    <string name="widget_description">Calm sprint progress and next focus task right on your home screen.</string>
-    <string name="sign_in_with_google">Sign in with Google</string>
-    <string name="auth_tagline">Calm sprint management for focused teams.</string>
-    <string name="auth_subtitle">Real-time Firebase sync, offline access, GitHub tracking, and low-clutter focus tools.</string>
+    <string name="app_name">Atisa</string>
+    <string name="widget_label">Atisa Focus</string>
+    <string name="widget_description">Calm execution, runway horizon, and next focus step on your home screen.</string>
+    <string name="sign_in_with_google">Continue with Google</string>
+    <string name="auth_tagline">Internal execution, runway &amp; compliance OS for Atisa.</string>
+    <string name="auth_subtitle">Neurodivergent-first focus architecture, dual-hierarchy RBAC, INR/USD burn tracking, and India AI statutory compliance.</string>
     <string name="nav_focus">Focus</string>
     <string name="nav_tasks">Tasks</string>
+    <string name="nav_ops">Ops</string>
     <string name="nav_search">Search</string>
     <string name="nav_team">Team</string>
-    <string name="offline_banner">Offline mode — viewing cached workspace. Changes sync automatically.</string>
+    <string name="offline_banner">Offline cache active — local edits sync automatically when back online.</string>
     <string name="calm_mode_on">Calm Mode</string>
     <string name="focus_now_label">FOCUS NOW</string>
-    <string name="no_active_project">Create or join your Buildathon project to begin.</string>
+    <string name="no_active_project">Create or join an Atisa workspace to begin.</string>
     <string name="viewer_readonly_notice">Viewer role — read-only access</string>
 </resources>

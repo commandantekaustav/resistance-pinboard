@@ -9,7 +9,16 @@ import com.example.data.github.GitHubRepository
 import com.example.data.github.GitHubWorkspaceData
 import com.example.data.local.NetworkMonitor
 import com.example.data.local.PreferencesRepository
+import com.example.data.model.BrainDumpItem
+import com.example.data.model.ComplianceItem
+import com.example.data.model.CompliancePillar
+import com.example.data.model.ComplianceStatus
+import com.example.data.model.CurrencyCode
+import com.example.data.model.CustomRole
+import com.example.data.model.EnergyLevel
 import com.example.data.model.FileCategory
+import com.example.data.model.LedgerCategory
+import com.example.data.model.LedgerEntry
 import com.example.data.model.LocalSettings
 import com.example.data.model.MilestoneEmailDraft
 import com.example.data.model.Project
@@ -23,6 +32,8 @@ import com.example.data.model.UiState
 import com.example.data.model.WidgetConfig
 import com.example.domain.SprintForecast
 import com.example.domain.SprintForecastEngine
+import com.example.domain.StartupOpsEngine
+import com.example.domain.StartupOpsSummary
 import com.example.notifications.MilestoneNotifier
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
@@ -50,15 +61,25 @@ data class FocusTimerState(
     val totalSeconds: Int = 25 * 60,
     val remainingSeconds: Int = 25 * 60,
     val running: Boolean = false,
+    val isIgnitionMode: Boolean = false,
     val completedSessions: Int = 0
 ) {
     val progress: Float
         get() = if (totalSeconds <= 0) 0f else 1f - (remainingSeconds.toFloat() / totalSeconds.toFloat())
+
+    val remainingFraction: Float
+        get() = if (totalSeconds <= 0) 1f else (remainingSeconds.toFloat() / totalSeconds.toFloat()).coerceIn(0f, 1f)
 }
 
 data class RoleCapabilities(
     val role: ProjectRole = ProjectRole.VIEWER,
+    val customRole: CustomRole = CustomRole.forBaseRole(ProjectRole.VIEWER),
+    val rank: Int = ProjectRole.VIEWER.defaultRank,
     val canEditContent: Boolean = false,
+    val canDeleteAnyTask: Boolean = false,
+    val canManageFiles: Boolean = false,
+    val canManageOps: Boolean = false,
+    val canManageMembers: Boolean = false,
     val canManageSettings: Boolean = false,
     val canManageRoles: Boolean = false,
     val canDeleteProject: Boolean = false
@@ -86,6 +107,9 @@ class ClearSprintViewModel(
 
     private val _selectedProjectId = MutableStateFlow<String?>(null)
 
+    private val _selectedEnergyFilter = MutableStateFlow<EnergyLevel?>(null)
+    val selectedEnergyFilter: StateFlow<EnergyLevel?> = _selectedEnergyFilter.asStateFlow()
+
     val projectsState: StateFlow<UiState<List<Project>>> = projectRepository.observeProjects(currentUserId)
         .map<List<Project>, UiState<List<Project>>> { UiState.Success(it) }
         .catch { error ->
@@ -93,7 +117,7 @@ class ClearSprintViewModel(
             if (firestoreError == null && error is CancellationException) throw error
             val root = firestoreError ?: error
             Log.w(TAG, "Error observing projects", root)
-            emit(UiState.Error(root.message ?: "Unable to sync projects right now."))
+            emit(UiState.Error(root.message ?: "Unable to sync workspaces right now."))
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), UiState.Loading)
 
@@ -112,13 +136,22 @@ class ClearSprintViewModel(
         if (project == null) {
             RoleCapabilities()
         } else {
-            val role = project.roleFor(currentUserId)
+            val customRole = project.customRoleFor(currentUserId)
+            val role = customRole.tier
+            val isOwner = currentUserId == project.ownerId
+            val isAdminOrOwner = isOwner || role == ProjectRole.ADMIN
             RoleCapabilities(
                 role = role,
-                canEditContent = role in setOf(ProjectRole.OWNER, ProjectRole.ADMIN, ProjectRole.EDITOR),
-                canManageSettings = role in setOf(ProjectRole.OWNER, ProjectRole.ADMIN),
-                canManageRoles = role in setOf(ProjectRole.OWNER, ProjectRole.ADMIN),
-                canDeleteProject = role == ProjectRole.OWNER
+                customRole = customRole,
+                rank = customRole.rank,
+                canEditContent = isOwner || (customRole.canEditTasks && role != ProjectRole.VIEWER),
+                canDeleteAnyTask = isOwner || customRole.canDeleteAnyTask,
+                canManageFiles = isOwner || (customRole.canManageFiles && role != ProjectRole.VIEWER),
+                canManageOps = isOwner || (customRole.canManageOps && role != ProjectRole.VIEWER),
+                canManageMembers = isOwner || (isAdminOrOwner && customRole.canManageMembers),
+                canManageSettings = isOwner || (isAdminOrOwner && customRole.canManageSettings),
+                canManageRoles = isOwner || (isAdminOrOwner && customRole.canManageRoles),
+                canDeleteProject = isOwner
             )
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), RoleCapabilities())
@@ -159,6 +192,60 @@ class ClearSprintViewModel(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), UiState.Loading)
 
+    val ledgerState: StateFlow<UiState<List<LedgerEntry>>> = activeProject
+        .flatMapLatest { project ->
+            if (project == null) {
+                flowOf(UiState.Success(emptyList()))
+            } else {
+                projectRepository.observeLedger(project.id, currentUserId)
+                    .map<List<LedgerEntry>, UiState<List<LedgerEntry>>> { UiState.Success(it) }
+                    .catch { error ->
+                        val firestoreError = unwrapFirestoreError(error)
+                        if (firestoreError == null && error is CancellationException) throw error
+                        val root = firestoreError ?: error
+                        Log.w(TAG, "Error observing ledger", root)
+                        emit(UiState.Error(root.message ?: "Unable to sync runway ledger."))
+                    }
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), UiState.Loading)
+
+    val complianceState: StateFlow<UiState<List<ComplianceItem>>> = activeProject
+        .flatMapLatest { project ->
+            if (project == null) {
+                flowOf(UiState.Success(emptyList()))
+            } else {
+                projectRepository.observeCompliance(project.id, currentUserId)
+                    .map<List<ComplianceItem>, UiState<List<ComplianceItem>>> { UiState.Success(it) }
+                    .catch { error ->
+                        val firestoreError = unwrapFirestoreError(error)
+                        if (firestoreError == null && error is CancellationException) throw error
+                        val root = firestoreError ?: error
+                        Log.w(TAG, "Error observing compliance", root)
+                        emit(UiState.Error(root.message ?: "Unable to sync compliance vault."))
+                    }
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), UiState.Loading)
+
+    val brainDumpsState: StateFlow<UiState<List<BrainDumpItem>>> = activeProject
+        .flatMapLatest { project ->
+            if (project == null) {
+                flowOf(UiState.Success(emptyList()))
+            } else {
+                projectRepository.observeBrainDumps(project.id, currentUserId)
+                    .map<List<BrainDumpItem>, UiState<List<BrainDumpItem>>> { UiState.Success(it) }
+                    .catch { error ->
+                        val firestoreError = unwrapFirestoreError(error)
+                        if (firestoreError == null && error is CancellationException) throw error
+                        val root = firestoreError ?: error
+                        Log.w(TAG, "Error observing brain dumps", root)
+                        emit(UiState.Error(root.message ?: "Unable to sync brain-dump inbox."))
+                    }
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), UiState.Loading)
+
     val sprintForecast: StateFlow<SprintForecast> = combine(
         activeProject,
         tasksState,
@@ -171,6 +258,20 @@ class ClearSprintViewModel(
             focusBlockMinutes = prefs.focusDurationMinutes
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), SprintForecast())
+
+    val startupOpsSummary: StateFlow<StartupOpsSummary> = combine(
+        activeProject,
+        ledgerState,
+        complianceState
+    ) { project, lState, cState ->
+        val ledger = (lState as? UiState.Success)?.data.orEmpty()
+        val compliance = (cState as? UiState.Success)?.data.orEmpty()
+        StartupOpsEngine.compute(
+            project = project,
+            ledger = ledger,
+            compliance = compliance
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), StartupOpsSummary())
 
     private val _githubData = MutableStateFlow(GitHubWorkspaceData())
     val githubData: StateFlow<GitHubWorkspaceData> = _githubData.asStateFlow()
@@ -192,17 +293,24 @@ class ClearSprintViewModel(
             projectRepository.ensureUserProfile()
         }
 
-        // Sync widget snapshot + membership whenever active project or tasks change
+        // Sync widget snapshot + invite self-healing + subcollection membership across all 5 subcollections
         viewModelScope.launch {
-            combine(activeProject, tasksState, filesState) { project, tState, fState ->
-                Triple(
-                    project,
-                    (tState as? UiState.Success)?.data.orEmpty(),
-                    (fState as? UiState.Success)?.data.orEmpty()
+            combine(
+                combine(activeProject, tasksState, filesState) { p, t, f -> Triple(p, t, f) },
+                combine(ledgerState, complianceState, brainDumpsState) { l, c, b -> Triple(l, c, b) }
+            ) { (project, tState, fState), (lState, cState, bState) ->
+                WorkspaceSyncBundle(
+                    project = project,
+                    tasks = (tState as? UiState.Success)?.data.orEmpty(),
+                    files = (fState as? UiState.Success)?.data.orEmpty(),
+                    ledger = (lState as? UiState.Success)?.data.orEmpty(),
+                    compliance = (cState as? UiState.Success)?.data.orEmpty(),
+                    brainDumps = (bState as? UiState.Success)?.data.orEmpty()
                 )
-            }.collect { (project, tasks, files) ->
+            }.collect { bundle ->
+                val project = bundle.project
                 if (project != null) {
-                    syncWidgetAndMembership(project, tasks, files)
+                    syncWidgetAndMembership(bundle)
                     val repoKey = "${project.githubOwner}/${project.githubRepo}"
                     if (project.hasGitHubRepo() && repoKey != lastSyncedRepoKey) {
                         lastSyncedRepoKey = repoKey
@@ -215,10 +323,9 @@ class ClearSprintViewModel(
             }
         }
 
-        // Sync focus timer default when preference changes (only if timer isn't actively running)
         viewModelScope.launch {
             localSettings.collect { settings ->
-                if (!_timerState.value.running) {
+                if (!_timerState.value.running && !_timerState.value.isIgnitionMode) {
                     val targetSec = settings.focusDurationMinutes * 60
                     if (_timerState.value.totalSeconds != targetSec) {
                         _timerState.update {
@@ -230,11 +337,18 @@ class ClearSprintViewModel(
         }
     }
 
-    private fun syncWidgetAndMembership(
-        project: Project,
-        tasks: List<SprintTask>,
-        files: List<ProjectFile>
-    ) {
+    private data class WorkspaceSyncBundle(
+        val project: Project?,
+        val tasks: List<SprintTask>,
+        val files: List<ProjectFile>,
+        val ledger: List<LedgerEntry>,
+        val compliance: List<ComplianceItem>,
+        val brainDumps: List<BrainDumpItem>
+    )
+
+    private fun syncWidgetAndMembership(bundle: WorkspaceSyncBundle) {
+        val project = bundle.project ?: return
+        val tasks = bundle.tasks
         val doneCount = tasks.count { it.taskStatus == TaskStatus.DONE }
         val pct = if (tasks.isEmpty()) 0 else (doneCount * 100) / tasks.size
         val openTasks = tasks.filter { it.taskStatus != TaskStatus.DONE }
@@ -248,7 +362,7 @@ class ClearSprintViewModel(
             projectName = project.name,
             sprintLabel = project.sprintName,
             deadlineText = deadlineStr,
-            focusTaskTitle = focusTask?.title ?: "All sprint tasks complete!",
+            focusTaskTitle = focusTask?.title ?: "All sprint tasks shipped!",
             secondaryLines = secondary,
             progressPercent = pct
         )
@@ -257,7 +371,15 @@ class ClearSprintViewModel(
         val role = project.roleFor(currentUserId)
         if (role == ProjectRole.OWNER || role == ProjectRole.ADMIN) {
             viewModelScope.launch {
-                projectRepository.syncSubcollectionMemberUids(project, tasks, files)
+                projectRepository.ensureProjectInviteSynced(project)
+                projectRepository.syncSubcollectionMemberUids(
+                    project = project,
+                    tasks = bundle.tasks,
+                    files = bundle.files,
+                    ledger = bundle.ledger,
+                    compliance = bundle.compliance,
+                    brainDumps = bundle.brainDumps
+                )
             }
         }
     }
@@ -267,6 +389,10 @@ class ClearSprintViewModel(
         viewModelScope.launch {
             preferencesRepository.setLastActiveProjectId(projectId)
         }
+    }
+
+    fun setEnergyFilter(level: EnergyLevel?) {
+        _selectedEnergyFilter.value = if (_selectedEnergyFilter.value == level) null else level
     }
 
     fun createProject(
@@ -294,22 +420,40 @@ class ClearSprintViewModel(
             )
             result.onSuccess { newId ->
                 selectProject(newId)
-                _statusBanner.value = "Project created and synced."
+                _statusBanner.value = "Atisa workspace created and synced."
             }.onFailure { err ->
-                _statusBanner.value = err.message ?: "Could not create project."
+                _statusBanner.value = err.message ?: "Could not create workspace."
             }
         }
     }
 
     fun joinProjectByCode(code: String) {
         viewModelScope.launch {
-            val result = projectRepository.joinProjectByInviteCode(code)
-            result.onSuccess { joinedId ->
+            val existing = (projectsState.value as? UiState.Success)?.data.orEmpty()
+            val result = projectRepository.joinProjectByInviteCode(code, existing)
+            result.onSuccess { (joinedId, roleNote) ->
                 selectProject(joinedId)
-                _statusBanner.value = "Joined team workspace as Editor."
+                _statusBanner.value = if (roleNote == "Already a member") {
+                    "You're already in this workspace — switched to it."
+                } else {
+                    "Joined Atisa workspace."
+                }
             }.onFailure { err ->
                 _statusBanner.value = err.message ?: "Unable to join with that invite code."
             }
+        }
+    }
+
+    fun regenerateInviteCode() {
+        val project = activeProject.value ?: return
+        if (!capabilities.value.canManageSettings) {
+            _statusBanner.value = "Only Owners and Admins can refresh invite codes."
+            return
+        }
+        viewModelScope.launch {
+            projectRepository.regenerateInviteCode(project)
+                .onSuccess { newCode -> _statusBanner.value = "New invite code active: $newCode" }
+                .onFailure { _statusBanner.value = it.message ?: "Could not refresh invite code." }
         }
     }
 
@@ -355,22 +499,86 @@ class ClearSprintViewModel(
         }
     }
 
-    fun updateMemberRole(targetUid: String, role: ProjectRole) {
+    // --- Custom Roles & Dual Hierarchy ---
+    fun updateMemberCustomRole(targetUid: String, role: CustomRole) {
         val project = activeProject.value ?: return
-        if (!capabilities.value.canManageRoles) {
+        if (!capabilities.value.canManageMembers) {
             _statusBanner.value = "You don't have permission to change member roles."
             return
         }
+        if (!project.canOutrank(currentUserId, targetUid)) {
+            _statusBanner.value = "You can only change roles for teammates ranked below you."
+            return
+        }
         viewModelScope.launch {
-            projectRepository.updateMemberRole(project, targetUid, role)
-                .onSuccess { _statusBanner.value = "Updated role to ${role.label}." }
+            projectRepository.updateMemberCustomRole(project, targetUid, role)
+                .onSuccess { _statusBanner.value = "Updated role to ${role.name} (R${role.rank})." }
                 .onFailure { _statusBanner.value = it.message ?: "Failed to update role." }
+        }
+    }
+
+    fun saveCustomRole(role: CustomRole) {
+        val project = activeProject.value ?: return
+        if (!capabilities.value.canManageRoles) {
+            _statusBanner.value = "You don't have permission to manage custom roles."
+            return
+        }
+        viewModelScope.launch {
+            projectRepository.saveCustomRole(project, role)
+                .onSuccess { _statusBanner.value = "Saved role \"${role.name}\" (R${role.rank})." }
+                .onFailure { _statusBanner.value = it.message ?: "Failed to save custom role." }
+        }
+    }
+
+    fun deleteCustomRole(roleId: String) {
+        val project = activeProject.value ?: return
+        if (!capabilities.value.canManageRoles) {
+            _statusBanner.value = "You don't have permission to delete custom roles."
+            return
+        }
+        viewModelScope.launch {
+            projectRepository.deleteCustomRole(project, roleId)
+                .onSuccess { _statusBanner.value = "Custom role deleted." }
+                .onFailure { _statusBanner.value = it.message ?: "Failed to delete custom role." }
+        }
+    }
+
+    fun updateMemberSupervisor(targetUid: String, supervisorUid: String?) {
+        val project = activeProject.value ?: return
+        if (!capabilities.value.canManageMembers) {
+            _statusBanner.value = "You don't have permission to edit the reporting hierarchy."
+            return
+        }
+        viewModelScope.launch {
+            projectRepository.updateMemberSupervisor(project, targetUid, supervisorUid)
+                .onSuccess {
+                    val label = supervisorUid?.let { project.memberNames[it] } ?: "Top level"
+                    _statusBanner.value = "Reporting line updated ($label)."
+                }
+                .onFailure { _statusBanner.value = it.message ?: "Failed to update reporting line." }
+        }
+    }
+
+    fun updateDefaultJoinRole(role: CustomRole) {
+        val project = activeProject.value ?: return
+        if (!capabilities.value.canManageRoles && !capabilities.value.canManageSettings) {
+            _statusBanner.value = "Only Owners and Admins can change the default invite role."
+            return
+        }
+        viewModelScope.launch {
+            projectRepository.updateDefaultJoinRole(project, role)
+                .onSuccess { _statusBanner.value = "New invitees will join as ${role.name}." }
+                .onFailure { _statusBanner.value = it.message ?: "Failed to update default join role." }
         }
     }
 
     fun removeMember(targetUid: String) {
         val project = activeProject.value ?: return
-        if (!capabilities.value.canManageRoles) return
+        if (!capabilities.value.canManageMembers) return
+        if (!project.canOutrank(currentUserId, targetUid)) {
+            _statusBanner.value = "You can only remove teammates ranked below you."
+            return
+        }
         viewModelScope.launch {
             projectRepository.removeMember(project, targetUid)
                 .onSuccess { _statusBanner.value = "Teammate removed from workspace." }
@@ -378,11 +586,13 @@ class ClearSprintViewModel(
         }
     }
 
-    // --- Tasks & Milestones ---
+    // --- Tasks, Energy Routing & Implementation Intentions ---
     fun createTask(
         title: String,
         description: String,
         priority: TaskPriority,
+        energyLevel: EnergyLevel = EnergyLevel.FLOW,
+        ifStuckPlan: String = "",
         assigneeUid: String,
         assigneeName: String,
         daysUntilDue: Int,
@@ -394,7 +604,11 @@ class ClearSprintViewModel(
     ) {
         val project = activeProject.value ?: return
         if (!capabilities.value.canEditContent) {
-            _statusBanner.value = "Viewer role cannot create tasks."
+            _statusBanner.value = "Your role cannot create tasks."
+            return
+        }
+        if (!project.canAssignTaskTo(currentUserId, assigneeUid)) {
+            _statusBanner.value = "You can only assign tasks to yourself or teammates ranked at or below you."
             return
         }
         viewModelScope.launch {
@@ -412,6 +626,8 @@ class ClearSprintViewModel(
                 title = title,
                 description = description,
                 priority = priority,
+                energyLevel = energyLevel,
+                ifStuckPlan = ifStuckPlan,
                 assigneeUid = assigneeUid,
                 assigneeName = assigneeName,
                 dueDateMs = dueMs,
@@ -431,20 +647,22 @@ class ClearSprintViewModel(
     fun importGitHubIssueAsTask(issue: GitHubIssueDto) {
         val project = activeProject.value ?: return
         if (!capabilities.value.canEditContent) {
-            _statusBanner.value = "Viewer role cannot import issues."
+            _statusBanner.value = "Your role cannot import issues."
             return
         }
         createTask(
             title = "#${issue.number} ${issue.title}".take(120),
             description = (issue.body ?: "Imported from GitHub issue #${issue.number}\n${issue.htmlUrl}").take(900),
             priority = TaskPriority.MEDIUM,
+            energyLevel = EnergyLevel.FLOW,
+            ifStuckPlan = "Reproduce minimal case in test before refactoring",
             assigneeUid = currentUserId,
-            assigneeName = currentUserName,
+            assigneeName = project.memberNames[currentUserId] ?: currentUserName,
             daysUntilDue = 3,
             estimateMinutes = 25,
             milestone = false,
             focused = false,
-            substepsRaw = "Review issue details\nImplement solution\nPush commit & close issue",
+            substepsRaw = "Inspect issue scope\nImplement minimal fix\nVerify & close PR",
             githubIssueNumber = issue.number.toLong()
         )
     }
@@ -452,7 +670,7 @@ class ClearSprintViewModel(
     fun updateTaskStatus(task: SprintTask, newStatus: TaskStatus) {
         val project = activeProject.value ?: return
         if (!capabilities.value.canEditContent) {
-            _statusBanner.value = "Viewer role is read-only."
+            _statusBanner.value = "Read-only role cannot update tasks."
             return
         }
         viewModelScope.launch {
@@ -462,8 +680,15 @@ class ClearSprintViewModel(
             }
             projectRepository.updateTask(project.id, task.id, updates)
                 .onSuccess {
-                    if (newStatus == TaskStatus.DONE && task.milestone) {
-                        triggerMilestoneEmailFlow(project, task.title)
+                    if (newStatus == TaskStatus.DONE) {
+                        projectRepository.setFocusPresence(
+                            projectId = project.id,
+                            taskTitle = if (_timerState.value.running) "Next sprint step" else null,
+                            incrementMomentum = true
+                        )
+                        if (task.milestone) {
+                            triggerMilestoneEmailFlow(project, task.title)
+                        }
                     }
                 }
                 .onFailure {
@@ -476,13 +701,23 @@ class ClearSprintViewModel(
         val project = activeProject.value ?: return
         if (!capabilities.value.canEditContent) return
         val updated = task.completedSubsteps.toMutableList()
-        if (step in updated) updated.remove(step) else updated.add(step)
+        val checkingOff = step !in updated
+        if (!checkingOff) updated.remove(step) else updated.add(step)
         viewModelScope.launch {
             projectRepository.updateTask(
                 project.id,
                 task.id,
                 mapOf("completedSubsteps" to updated.take(10))
             )
+            if (checkingOff) {
+                // Every completed micro-step banks non-punitive momentum
+                projectRepository.setFocusPresence(
+                    projectId = project.id,
+                    taskTitle = if (_timerState.value.running) task.title else null,
+                    mode = if (_timerState.value.isIgnitionMode) "IGNITION_2M" else "FOCUS",
+                    incrementMomentum = true
+                )
+            }
         }
     }
 
@@ -502,7 +737,7 @@ class ClearSprintViewModel(
                     "status" to if (task.taskStatus == TaskStatus.TODO) TaskStatus.IN_PROGRESS.name else task.status
                 )
             ).onSuccess {
-                _statusBanner.value = "Pinned \"${task.title}\" to Focus Now."
+                _statusBanner.value = "Locked \"${task.title}\" into Focus Now."
             }
         }
     }
@@ -510,10 +745,258 @@ class ClearSprintViewModel(
     fun deleteTask(task: SprintTask) {
         val project = activeProject.value ?: return
         if (!capabilities.value.canEditContent) return
+        if (!project.canDeleteTask(currentUserId, task.creatorId)) {
+            _statusBanner.value = "Only the task creator or a higher-ranked role with delete permission can remove this task."
+            return
+        }
         viewModelScope.launch {
             projectRepository.deleteTask(project.id, task.id)
                 .onSuccess { _statusBanner.value = "Task removed." }
                 .onFailure { _statusBanner.value = it.message ?: "Unable to delete task." }
+        }
+    }
+
+    // --- Neurodivergent Brain-Dump Capture & 1-Tap Triage ---
+    fun captureBrainDump(text: String) {
+        val project = activeProject.value ?: return
+        if (!capabilities.value.canEditContent) {
+            _statusBanner.value = "Read-only role cannot add parking lot notes."
+            return
+        }
+        viewModelScope.launch {
+            projectRepository.addBrainDump(project, text)
+                .onSuccess { _statusBanner.value = "Thought parked safely — stay in focus." }
+                .onFailure { _statusBanner.value = it.message ?: "Could not park note." }
+        }
+    }
+
+    fun triageBrainDumpToTask(dump: BrainDumpItem, energyLevel: EnergyLevel = EnergyLevel.QUICK_WIN) {
+        val project = activeProject.value ?: return
+        if (!capabilities.value.canEditContent) return
+        viewModelScope.launch {
+            val est = if (energyLevel == EnergyLevel.QUICK_WIN) 10 else 25
+            projectRepository.createTask(
+                project = project,
+                title = dump.text.take(120),
+                description = "Triaged from Focus Parking Lot",
+                priority = TaskPriority.MEDIUM,
+                energyLevel = energyLevel,
+                ifStuckPlan = "",
+                assigneeUid = currentUserId,
+                assigneeName = project.memberNames[currentUserId] ?: currentUserName,
+                dueDateMs = project.sprintDeadlineMs,
+                estimateMinutes = est,
+                milestone = false,
+                focused = false,
+                substeps = emptyList()
+            ).onSuccess {
+                projectRepository.markBrainDumpTriaged(project.id, dump.id, "TASK")
+                _statusBanner.value = "Converted parked note to ${energyLevel.label} task."
+            }
+        }
+    }
+
+    fun triageBrainDumpToCompliance(dump: BrainDumpItem) {
+        val project = activeProject.value ?: return
+        if (!capabilities.value.canEditContent) return
+        viewModelScope.launch {
+            projectRepository.addComplianceItem(
+                project = project,
+                title = dump.text.take(140),
+                pillar = CompliancePillar.DPDP_AI,
+                mandatoryStage = "Triaged",
+                dueDateMs = System.currentTimeMillis() + 14 * 86_400_000L,
+                assigneeUid = currentUserId,
+                assigneeName = project.memberNames[currentUserId] ?: currentUserName,
+                evidenceUrl = "",
+                notes = "Captured from Focus Parking Lot"
+            ).onSuccess {
+                projectRepository.markBrainDumpTriaged(project.id, dump.id, "COMPLIANCE")
+                _statusBanner.value = "Moved parked note into Compliance Vault."
+            }
+        }
+    }
+
+    fun dismissBrainDump(dump: BrainDumpItem) {
+        val project = activeProject.value ?: return
+        if (!capabilities.value.canEditContent) return
+        viewModelScope.launch {
+            projectRepository.markBrainDumpTriaged(project.id, dump.id, "DISMISSED")
+        }
+    }
+
+    // --- Atisa Startup Ops: Treasury, Runway Ledger, Cloud Credits & India Compliance ---
+    fun updateTreasury(cashReserveInr: Double, usdToInrRate: Double) {
+        val project = activeProject.value ?: return
+        if (!capabilities.value.canManageOps) {
+            _statusBanner.value = "Your role does not have Ops/Treasury permission."
+            return
+        }
+        viewModelScope.launch {
+            projectRepository.updateProjectTreasury(project.id, cashReserveInr, usdToInrRate)
+                .onSuccess { _statusBanner.value = "Treasury & FX baseline updated." }
+                .onFailure { _statusBanner.value = it.message ?: "Could not update treasury." }
+        }
+    }
+
+    fun addLedgerEntry(
+        title: String,
+        category: LedgerCategory,
+        amount: Double,
+        currency: CurrencyCode,
+        recurringMonthly: Boolean,
+        creditRemaining: Double,
+        daysUntilExpiry: Int,
+        tdsApplicable: Boolean,
+        tdsRatePercent: Double,
+        gstIncluded: Boolean,
+        msmeVendor: Boolean,
+        paid: Boolean,
+        notes: String
+    ) {
+        val project = activeProject.value ?: return
+        if (!capabilities.value.canManageOps) {
+            _statusBanner.value = "Your role does not have Ops/Ledger permission."
+            return
+        }
+        viewModelScope.launch {
+            val now = System.currentTimeMillis()
+            val expiryMs = if (daysUntilExpiry > 0) now + daysUntilExpiry * 86_400_000L else 0L
+            val invoiceMs = if (msmeVendor && !paid) now else 0L
+            projectRepository.addLedgerEntry(
+                project = project,
+                title = title,
+                category = category,
+                amount = amount,
+                currency = currency,
+                recurringMonthly = recurringMonthly,
+                creditRemaining = creditRemaining,
+                expiryDateMs = expiryMs,
+                tdsApplicable = tdsApplicable,
+                tdsRatePercent = tdsRatePercent,
+                gstIncluded = gstIncluded,
+                msmeVendor = msmeVendor,
+                vendorInvoiceMs = invoiceMs,
+                paid = paid,
+                notes = notes
+            ).onSuccess {
+                _statusBanner.value = if (category.isCreditPool) "Cloud credit pool tracked." else "Ledger entry recorded."
+            }.onFailure {
+                _statusBanner.value = it.message ?: "Failed to record ledger entry."
+            }
+        }
+    }
+
+    fun markLedgerEntryPaid(entry: LedgerEntry, paid: Boolean) {
+        val project = activeProject.value ?: return
+        if (!capabilities.value.canManageOps) return
+        viewModelScope.launch {
+            projectRepository.updateLedgerEntry(project.id, entry.id, mapOf("paid" to paid))
+                .onSuccess { _statusBanner.value = if (paid) "Marked vendor invoice paid." else "Marked invoice unpaid." }
+        }
+    }
+
+    fun updateCreditPoolRemaining(entry: LedgerEntry, remaining: Double) {
+        val project = activeProject.value ?: return
+        if (!capabilities.value.canManageOps) return
+        viewModelScope.launch {
+            projectRepository.updateLedgerEntry(
+                project.id,
+                entry.id,
+                mapOf("creditRemaining" to remaining.coerceAtLeast(0.0))
+            ).onSuccess {
+                _statusBanner.value = "Updated remaining credit balance."
+            }
+        }
+    }
+
+    fun deleteLedgerEntry(entry: LedgerEntry) {
+        val project = activeProject.value ?: return
+        if (!capabilities.value.canManageOps) return
+        viewModelScope.launch {
+            projectRepository.deleteLedgerEntry(project.id, entry.id)
+                .onSuccess { _statusBanner.value = "Ledger entry removed." }
+        }
+    }
+
+    fun seedIndiaCompliancePack() {
+        val project = activeProject.value ?: return
+        if (!capabilities.value.canEditContent && !capabilities.value.canManageOps) {
+            _statusBanner.value = "Read-only role cannot seed compliance items."
+            return
+        }
+        viewModelScope.launch {
+            projectRepository.seedIndiaCompliancePack(project)
+                .onSuccess { count -> _statusBanner.value = "Seeded $count India AI & statutory compliance items." }
+                .onFailure { _statusBanner.value = it.message ?: "Unable to seed compliance pack." }
+        }
+    }
+
+    fun addComplianceItem(
+        title: String,
+        pillar: CompliancePillar,
+        mandatoryStage: String,
+        daysUntilDue: Int,
+        evidenceUrl: String,
+        notes: String
+    ) {
+        val project = activeProject.value ?: return
+        if (!capabilities.value.canEditContent && !capabilities.value.canManageOps) {
+            _statusBanner.value = "Read-only role cannot add compliance items."
+            return
+        }
+        viewModelScope.launch {
+            val dueMs = if (daysUntilDue > 0) System.currentTimeMillis() + daysUntilDue * 86_400_000L else 0L
+            projectRepository.addComplianceItem(
+                project = project,
+                title = title,
+                pillar = pillar,
+                mandatoryStage = mandatoryStage,
+                dueDateMs = dueMs,
+                assigneeUid = currentUserId,
+                assigneeName = project.memberNames[currentUserId] ?: currentUserName,
+                evidenceUrl = evidenceUrl,
+                notes = notes
+            ).onSuccess {
+                _statusBanner.value = "Compliance checkpoint added."
+            }.onFailure {
+                _statusBanner.value = it.message ?: "Failed to add compliance item."
+            }
+        }
+    }
+
+    fun cycleComplianceStatus(item: ComplianceItem) {
+        val project = activeProject.value ?: return
+        if (!capabilities.value.canEditContent && !capabilities.value.canManageOps) return
+        val next = when (item.complianceStatus) {
+            ComplianceStatus.PENDING -> ComplianceStatus.IN_REVIEW
+            ComplianceStatus.IN_REVIEW -> ComplianceStatus.COMPLIANT
+            ComplianceStatus.COMPLIANT -> ComplianceStatus.PENDING
+        }
+        viewModelScope.launch {
+            projectRepository.updateComplianceItem(project.id, item.id, mapOf("status" to next.name))
+                .onSuccess {
+                    if (next == ComplianceStatus.COMPLIANT) {
+                        projectRepository.setFocusPresence(
+                            projectId = project.id,
+                            taskTitle = if (_timerState.value.running) "Active sprint step" else null,
+                            incrementMomentum = true
+                        )
+                        _statusBanner.value = "Marked \"${item.title}\" compliant."
+                    }
+                }
+        }
+    }
+
+    fun deleteComplianceItem(item: ComplianceItem) {
+        val project = activeProject.value ?: return
+        if (!capabilities.value.canManageOps && item.creatorId != currentUserId) {
+            _statusBanner.value = "Only Ops Managers or the creator can remove compliance checkpoints."
+            return
+        }
+        viewModelScope.launch {
+            projectRepository.deleteComplianceItem(project.id, item.id)
+                .onSuccess { _statusBanner.value = "Compliance item removed." }
         }
     }
 
@@ -527,8 +1010,8 @@ class ClearSprintViewModel(
         tagsRaw: String
     ) {
         val project = activeProject.value ?: return
-        if (!capabilities.value.canEditContent) {
-            _statusBanner.value = "Viewer role cannot add files."
+        if (!capabilities.value.canManageFiles) {
+            _statusBanner.value = "Your role cannot add project files."
             return
         }
         viewModelScope.launch {
@@ -541,7 +1024,7 @@ class ClearSprintViewModel(
 
     fun deleteProjectFile(file: ProjectFile) {
         val project = activeProject.value ?: return
-        if (!capabilities.value.canEditContent) return
+        if (!capabilities.value.canManageFiles) return
         viewModelScope.launch {
             projectRepository.deleteProjectFile(project.id, file.id)
                 .onSuccess { _statusBanner.value = "File removed." }
@@ -611,18 +1094,42 @@ class ClearSprintViewModel(
         _pendingMilestoneEmail.value = null
     }
 
-    // --- ADHD Focus Timer ---
-    fun toggleTimer() {
+    // --- Neurodivergent Focus Timer + 2-Minute Micro-Start Ignition + Body-Doubling ---
+    fun toggleTimer(activeTaskTitle: String = "Sprint execution") {
         if (_timerState.value.running) {
             pauseTimer()
         } else {
-            startTimer()
+            startTimer(activeTaskTitle = activeTaskTitle, ignitionMode = _timerState.value.isIgnitionMode)
         }
     }
 
-    private fun startTimer() {
+    fun startTwoMinuteIgnition(activeTaskTitle: String = "2-minute micro-start") {
         timerJob?.cancel()
-        _timerState.update { it.copy(running = true) }
+        _timerState.update {
+            it.copy(
+                totalSeconds = 120,
+                remainingSeconds = 120,
+                running = false,
+                isIgnitionMode = true
+            )
+        }
+        startTimer(activeTaskTitle = activeTaskTitle, ignitionMode = true)
+    }
+
+    private fun startTimer(activeTaskTitle: String, ignitionMode: Boolean) {
+        timerJob?.cancel()
+        _timerState.update { it.copy(running = true, isIgnitionMode = ignitionMode) }
+        val projectId = activeProject.value?.id.orEmpty()
+        if (projectId.isNotBlank() && capabilities.value.canEditContent) {
+            viewModelScope.launch {
+                projectRepository.setFocusPresence(
+                    projectId = projectId,
+                    taskTitle = activeTaskTitle,
+                    mode = if (ignitionMode) "IGNITION_2M" else "FOCUS"
+                )
+            }
+        }
+
         timerJob = viewModelScope.launch {
             while (_timerState.value.running && _timerState.value.remainingSeconds > 0) {
                 delay(1000L)
@@ -632,14 +1139,29 @@ class ClearSprintViewModel(
                 }
             }
             if (_timerState.value.remainingSeconds == 0) {
+                val wasIgnition = _timerState.value.isIgnitionMode
+                val fullBlockSec = localSettings.value.focusDurationMinutes.coerceIn(5, 90) * 60
                 _timerState.update {
                     it.copy(
                         running = false,
-                        remainingSeconds = it.totalSeconds,
+                        isIgnitionMode = false,
+                        totalSeconds = fullBlockSec,
+                        remainingSeconds = fullBlockSec,
                         completedSessions = it.completedSessions + 1
                     )
                 }
-                _statusBanner.value = "Focus block complete! Take a short 5-minute breather."
+                if (projectId.isNotBlank() && capabilities.value.canEditContent) {
+                    projectRepository.setFocusPresence(
+                        projectId = projectId,
+                        taskTitle = null,
+                        incrementMomentum = true
+                    )
+                }
+                _statusBanner.value = if (wasIgnition) {
+                    "2-minute ignition complete (+1 Momentum). Friction broken — tap Start Focus to continue or rest."
+                } else {
+                    "Focus block complete (+1 Momentum). Step away for a 5-minute sensory reset."
+                }
             }
         }
     }
@@ -647,6 +1169,12 @@ class ClearSprintViewModel(
     private fun pauseTimer() {
         timerJob?.cancel()
         _timerState.update { it.copy(running = false) }
+        val projectId = activeProject.value?.id.orEmpty()
+        if (projectId.isNotBlank() && capabilities.value.canEditContent) {
+            viewModelScope.launch {
+                projectRepository.setFocusPresence(projectId = projectId, taskTitle = null)
+            }
+        }
     }
 
     fun resetTimer(minutes: Int = localSettings.value.focusDurationMinutes) {
@@ -655,11 +1183,18 @@ class ClearSprintViewModel(
         _timerState.value = _timerState.value.copy(
             totalSeconds = sec,
             remainingSeconds = sec,
-            running = false
+            running = false,
+            isIgnitionMode = false
         )
+        val projectId = activeProject.value?.id.orEmpty()
+        if (projectId.isNotBlank() && capabilities.value.canEditContent) {
+            viewModelScope.launch {
+                projectRepository.setFocusPresence(projectId = projectId, taskTitle = null)
+            }
+        }
     }
 
-    // --- Preferences, Dark Mode, ADHD Reminders & Widget ---
+    // --- Preferences, Dark Mode, Reminders & Widget ---
     fun setThemeMode(mode: ThemeMode) {
         viewModelScope.launch { preferencesRepository.setThemeMode(mode) }
     }
@@ -693,7 +1228,7 @@ class ClearSprintViewModel(
             val tasks = (tasksState.value as? UiState.Success)?.data.orEmpty()
             val focusTitle = tasks.firstOrNull { it.focused && it.taskStatus != TaskStatus.DONE }?.title
                 ?: tasks.firstOrNull { it.taskStatus != TaskStatus.DONE }?.title
-                ?: "your sprint goal"
+                ?: "your next micro-step"
             onReminderSchedule(minutes, focusTitle)
             projectRepository.updateUserFocusSettings(
                 focusMinutes = localSettings.value.focusDurationMinutes,
@@ -703,7 +1238,7 @@ class ClearSprintViewModel(
             _statusBanner.value = if (minutes == 0) {
                 "Gentle reminders paused."
             } else {
-                "Gentle focus reminders scheduled every $minutes min."
+                "Gentle check-ins scheduled every $minutes min."
             }
         }
     }
@@ -733,10 +1268,10 @@ class ClearSprintViewModel(
         val diffMs = deadlineMs - System.currentTimeMillis()
         val days = (diffMs / 86_400_000L).toInt()
         return when {
-            days < 0 -> "Due ${-days}d ago"
-            days == 0 -> "Due today"
-            days == 1 -> "1 day left"
-            days <= 14 -> "$days days left"
+            days < 0 -> "${-days}d past target"
+            days == 0 -> "Target: Today"
+            days == 1 -> "1d remaining"
+            days <= 14 -> "${days}d remaining"
             else -> SimpleDateFormat("MMM d", Locale.getDefault()).format(Date(deadlineMs))
         }
     }
@@ -747,7 +1282,7 @@ class ClearSprintViewModel(
             .firstOrNull()
 
     private companion object {
-        const val TAG = "ClearSprintVM"
+        const val TAG = "AtisaOSViewModel"
         const val STOP_TIMEOUT_MS = 5000L
     }
 }

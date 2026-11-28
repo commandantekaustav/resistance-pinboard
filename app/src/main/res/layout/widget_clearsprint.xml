@@ -20,8 +20,8 @@
             android:layout_weight="1"
             android:ellipsize="end"
             android:maxLines="1"
-            android:text="ClearSprint"
-            android:textColor="#5ED4C2"
+            android:text="Atisa"
+            android:textColor="#2DD4BF"
             android:textSize="12sp"
             android:textStyle="bold" />
 
@@ -42,7 +42,7 @@
         android:layout_marginTop="6dp"
         android:ellipsize="end"
         android:maxLines="2"
-        android:text="Open ClearSprint to pick your next focus step"
+        android:text="Open Atisa to start your next focus step"
         android:textColor="#F3F5F7"
         android:textSize="15sp"
         android:textStyle="bold" />

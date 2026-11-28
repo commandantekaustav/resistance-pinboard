@@ -12,15 +12,149 @@ sealed interface UiState<out T> {
     data class Error(val message: String) : UiState<Nothing>
 }
 
-enum class ProjectRole(val label: String, val description: String) {
-    OWNER("Owner", "Full workspace, RBAC, and deletion control"),
-    ADMIN("Admin", "Manage settings, GitHub sync, roles, and tasks"),
-    EDITOR("Editor", "Create and update tasks, milestones, and files"),
-    VIEWER("Viewer", "Read-only access to sprint board and files");
+enum class ProjectRole(val label: String, val description: String, val defaultRank: Int) {
+    OWNER("Owner", "Full workspace, hierarchy, treasury, and deletion control", 100),
+    ADMIN("Admin", "Manage settings, GitHub sync, ops, roles, and tasks", 80),
+    EDITOR("Editor", "Create and update tasks, milestones, compliance, and files", 50),
+    VIEWER("Viewer", "Read-only access to sprint board, ops, and files", 10);
 
     companion object {
         fun fromRaw(raw: String?): ProjectRole =
             entries.firstOrNull { it.name == raw } ?: VIEWER
+    }
+}
+
+/**
+ * Cognitive Energy / Spoon routing based on Interest-Based Nervous System (Dodson)
+ * and Spoon Theory — lets teammates match tasks to their current neurochemical state.
+ */
+enum class EnergyLevel(val label: String, val shortBadge: String, val guidance: String) {
+    QUICK_WIN("Quick Win", "QUICK · ≤10m", "Low executive friction — ideal for low-energy initiation"),
+    FLOW("Steady Flow", "FLOW", "Clear execution — structured engineering or ops work"),
+    DEEP_WORK("Deep Synthesis", "DEEP", "High cognitive load — architecture, research, or model tuning");
+
+    companion object {
+        fun fromRaw(raw: String?): EnergyLevel =
+            entries.firstOrNull { it.name == raw } ?: FLOW
+    }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class CustomRole(
+    val id: String = ProjectRole.EDITOR.name,
+    val name: String = ProjectRole.EDITOR.label,
+    val description: String = ProjectRole.EDITOR.description,
+    val rank: Int = ProjectRole.EDITOR.defaultRank,
+    val baseTier: String = ProjectRole.EDITOR.name,
+    val canEditTasks: Boolean = true,
+    val canDeleteAnyTask: Boolean = false,
+    val canManageFiles: Boolean = true,
+    val canManageOps: Boolean = false,
+    val canManageMembers: Boolean = false,
+    val canManageRoles: Boolean = false,
+    val canManageSettings: Boolean = false,
+    val systemRole: Boolean = false
+) {
+    val tier: ProjectRole get() = ProjectRole.fromRaw(baseTier)
+
+    fun toFirestoreMap(): Map<String, Any> = mapOf(
+        "id" to id,
+        "name" to name.trim().take(40),
+        "description" to description.trim().take(120),
+        "rank" to rank.coerceIn(1, 100),
+        "baseTier" to tier.name,
+        "canEditTasks" to canEditTasks,
+        "canDeleteAnyTask" to canDeleteAnyTask,
+        "canManageFiles" to canManageFiles,
+        "canManageOps" to canManageOps,
+        "canManageMembers" to canManageMembers,
+        "canManageRoles" to canManageRoles,
+        "canManageSettings" to canManageSettings,
+        "systemRole" to systemRole
+    )
+
+    companion object {
+        fun defaultRoles(): List<CustomRole> = listOf(
+            CustomRole(
+                id = ProjectRole.OWNER.name,
+                name = "Owner",
+                description = "Founder control over workspace, treasury, compliance, and hierarchy",
+                rank = 100,
+                baseTier = ProjectRole.OWNER.name,
+                canEditTasks = true,
+                canDeleteAnyTask = true,
+                canManageFiles = true,
+                canManageOps = true,
+                canManageMembers = true,
+                canManageRoles = true,
+                canManageSettings = true,
+                systemRole = true
+            ),
+            CustomRole(
+                id = ProjectRole.ADMIN.name,
+                name = "Admin",
+                description = "Manage settings, runway ledger, compliance, roles, and tasks",
+                rank = 80,
+                baseTier = ProjectRole.ADMIN.name,
+                canEditTasks = true,
+                canDeleteAnyTask = true,
+                canManageFiles = true,
+                canManageOps = true,
+                canManageMembers = true,
+                canManageRoles = true,
+                canManageSettings = true,
+                systemRole = true
+            ),
+            CustomRole(
+                id = "LEAD",
+                name = "Tech / Ops Lead",
+                description = "Lead sprint execution, manage AI compute ops, and mentor reports",
+                rank = 65,
+                baseTier = ProjectRole.EDITOR.name,
+                canEditTasks = true,
+                canDeleteAnyTask = true,
+                canManageFiles = true,
+                canManageOps = true,
+                canManageMembers = true,
+                canManageRoles = false,
+                canManageSettings = false,
+                systemRole = false
+            ),
+            CustomRole(
+                id = ProjectRole.EDITOR.name,
+                name = "Engineer / Editor",
+                description = "Ship tasks, update compliance evidence, and index specs",
+                rank = 50,
+                baseTier = ProjectRole.EDITOR.name,
+                canEditTasks = true,
+                canDeleteAnyTask = false,
+                canManageFiles = true,
+                canManageOps = false,
+                canManageMembers = false,
+                canManageRoles = false,
+                canManageSettings = false,
+                systemRole = true
+            ),
+            CustomRole(
+                id = ProjectRole.VIEWER.name,
+                name = "Observer / Advisor",
+                description = "Read-only visibility into sprint velocity, runway, and filings",
+                rank = 10,
+                baseTier = ProjectRole.VIEWER.name,
+                canEditTasks = false,
+                canDeleteAnyTask = false,
+                canManageFiles = false,
+                canManageOps = false,
+                canManageMembers = false,
+                canManageRoles = false,
+                canManageSettings = false,
+                systemRole = true
+            )
+        )
+
+        fun forBaseRole(role: ProjectRole): CustomRole =
+            defaultRoles().first { it.id == role.name }
     }
 }
 
@@ -38,7 +172,7 @@ enum class TaskStatus(val label: String) {
 enum class TaskPriority(val label: String) {
     LOW("Calm"),
     MEDIUM("Normal"),
-    HIGH("Priority");
+    HIGH("Critical");
 
     companion object {
         fun fromRaw(raw: String?): TaskPriority =
@@ -57,6 +191,80 @@ enum class FileCategory(val label: String) {
         fun fromRaw(raw: String?): FileCategory =
             entries.firstOrNull { it.name == raw } ?: DOC
     }
+}
+
+enum class CurrencyCode(val symbol: String, val label: String) {
+    INR("₹", "INR (₹)"),
+    USD("$", "USD ($)");
+
+    companion object {
+        fun fromRaw(raw: String?): CurrencyCode =
+            entries.firstOrNull { it.name == raw } ?: INR
+    }
+}
+
+enum class LedgerCategory(
+    val label: String,
+    val shortCode: String,
+    val isCreditPool: Boolean,
+    val isInflow: Boolean,
+    val isAiCompute: Boolean
+) {
+    LLM_API("LLM & API Tokens", "LLM/API", isCreditPool = false, isInflow = false, isAiCompute = true),
+    GPU_COMPUTE("GPU & Training Compute", "GPU", isCreditPool = false, isInflow = false, isAiCompute = true),
+    SAAS_INFRA("Cloud & SaaS Infra", "INFRA", isCreditPool = false, isInflow = false, isAiCompute = false),
+    CONTRACTOR_LEGAL("Contractors, CA & Legal", "OPS/LEGAL", isCreditPool = false, isInflow = false, isAiCompute = false),
+    CLOUD_CREDIT("Cloud / AI Credit Grant", "CREDITS", isCreditPool = true, isInflow = true, isAiCompute = true),
+    REVENUE_GRANT("Revenue / Startup Grant", "INFLOW", isCreditPool = false, isInflow = true, isAiCompute = false);
+
+    companion object {
+        fun fromRaw(raw: String?): LedgerCategory =
+            entries.firstOrNull { it.name == raw } ?: LLM_API
+    }
+}
+
+enum class CompliancePillar(val label: String, val shortTag: String) {
+    DPDP_AI("DPDP Act & AI Governance", "DPDP · AI"),
+    MCA_ROC("MCA & ROC Filings", "MCA · ROC"),
+    DPIIT_IP("DPIIT & IP Assignment", "DPIIT · IP"),
+    GST_TDS("GST, LUT & TDS Tax", "GST · TDS");
+
+    companion object {
+        fun fromRaw(raw: String?): CompliancePillar =
+            entries.firstOrNull { it.name == raw } ?: DPDP_AI
+    }
+}
+
+enum class ComplianceStatus(val label: String) {
+    PENDING("Pending"),
+    IN_REVIEW("In Review"),
+    COMPLIANT("Compliant");
+
+    companion object {
+        fun fromRaw(raw: String?): ComplianceStatus =
+            entries.firstOrNull { it.name == raw } ?: PENDING
+    }
+}
+
+/**
+ * Lightweight ambient body-doubling presence record stored inside Project.activeFocusSessions.
+ */
+@Keep
+@IgnoreExtraProperties
+data class ActiveFocusPresence(
+    val uid: String = "",
+    val userName: String = "",
+    val taskTitle: String = "",
+    val mode: String = "FOCUS", // "IGNITION_2M" or "FOCUS"
+    val startedAtMs: Long = 0L
+) {
+    fun toFirestoreMap(): Map<String, Any> = mapOf(
+        "uid" to uid.take(128),
+        "userName" to userName.trim().take(60),
+        "taskTitle" to taskTitle.trim().take(120),
+        "mode" to if (mode == "IGNITION_2M") "IGNITION_2M" else "FOCUS",
+        "startedAtMs" to startedAtMs.coerceAtLeast(0L)
+    )
 }
 
 @Keep
@@ -90,10 +298,95 @@ data class Project(
     val roles: Map<String, String> = emptyMap(),
     val memberNames: Map<String, String> = emptyMap(),
     val milestoneEmails: List<String> = emptyList(),
+    val customRoles: List<CustomRole> = emptyList(),
+    val memberRoleIds: Map<String, String> = emptyMap(),
+    val reportsTo: Map<String, String> = emptyMap(),
+    val defaultJoinRoleId: String = ProjectRole.EDITOR.name,
+    val cashReserveInr: Double = 0.0,
+    val usdToInrRate: Double = 84.5,
+    val shippedMomentumCount: Long = 0L,
+    val activeFocusSessions: Map<String, ActiveFocusPresence> = emptyMap(),
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
-    fun roleFor(uid: String): ProjectRole = ProjectRole.fromRaw(roles[uid])
+    fun roleFor(uid: String): ProjectRole {
+        if (uid == ownerId) return ProjectRole.OWNER
+        val custom = customRoleFor(uid)
+        return custom.tier
+    }
+
+    fun effectiveCustomRoles(): List<CustomRole> {
+        val defaults = CustomRole.defaultRoles().associateBy { it.id }.toMutableMap()
+        customRoles.forEach { role ->
+            if (role.id.isNotBlank() && role.id != ProjectRole.OWNER.name) {
+                defaults[role.id] = role
+            }
+        }
+        return defaults.values.sortedByDescending { it.rank }
+    }
+
+    fun customRoleFor(uid: String): CustomRole {
+        if (uid == ownerId) return CustomRole.forBaseRole(ProjectRole.OWNER)
+        val roleId = memberRoleIds[uid] ?: roles[uid]
+        val all = effectiveCustomRoles()
+        return all.firstOrNull { it.id == roleId }
+            ?: CustomRole.forBaseRole(ProjectRole.fromRaw(roles[uid]))
+    }
+
+    fun rankFor(uid: String): Int = customRoleFor(uid).rank
+
+    fun canOutrank(actorUid: String, targetUid: String): Boolean {
+        if (actorUid == targetUid) return false
+        if (targetUid == ownerId) return false
+        if (actorUid == ownerId) return true
+        return rankFor(actorUid) > rankFor(targetUid)
+    }
+
+    fun isSupervisorOf(supervisorUid: String, targetUid: String): Boolean {
+        if (supervisorUid.isBlank() || targetUid.isBlank() || supervisorUid == targetUid) return false
+        var current: String? = reportsTo[targetUid]
+        val visited = mutableSetOf<String>()
+        while (!current.isNullOrBlank() && visited.add(current)) {
+            if (current == supervisorUid) return true
+            current = reportsTo[current]
+        }
+        return false
+    }
+
+    fun wouldCreateReportingCycle(memberUid: String, proposedSupervisorUid: String): Boolean {
+        if (memberUid == proposedSupervisorUid) return true
+        return isSupervisorOf(memberUid, proposedSupervisorUid)
+    }
+
+    fun canAssignTaskTo(actorUid: String, assigneeUid: String): Boolean {
+        if (assigneeUid.isBlank() || actorUid == assigneeUid) return true
+        if (actorUid == ownerId) return true
+        return rankFor(actorUid) >= rankFor(assigneeUid) || isSupervisorOf(actorUid, assigneeUid)
+    }
+
+    fun canDeleteTask(actorUid: String, taskCreatorUid: String): Boolean {
+        if (actorUid == ownerId || actorUid == taskCreatorUid) return true
+        val actorRole = customRoleFor(actorUid)
+        if (!actorRole.canDeleteAnyTask) return false
+        return rankFor(actorUid) >= rankFor(taskCreatorUid) || isSupervisorOf(actorUid, taskCreatorUid)
+    }
+
+    fun defaultJoinRole(): CustomRole {
+        val candidate = effectiveCustomRoles().firstOrNull { it.id == defaultJoinRoleId }
+        return if (candidate != null && candidate.tier in setOf(ProjectRole.EDITOR, ProjectRole.VIEWER)) {
+            candidate
+        } else {
+            CustomRole.forBaseRole(ProjectRole.EDITOR)
+        }
+    }
+
+    fun activeCoFocusPeers(nowMs: Long = System.currentTimeMillis()): List<ActiveFocusPresence> {
+        val maxAgeMs = 2 * 3_600_000L // 2-hour TTL prevents stale ghost sessions
+        return activeFocusSessions.values
+            .filter { it.uid.isNotBlank() && it.startedAtMs > 0L && (nowMs - it.startedAtMs) <= maxAgeMs }
+            .sortedByDescending { it.startedAtMs }
+    }
+
     fun hasGitHubRepo(): Boolean = githubOwner.isNotBlank() && githubRepo.isNotBlank()
 }
 
@@ -107,6 +400,8 @@ data class SprintTask(
     val description: String = "",
     val status: String = TaskStatus.TODO.name,
     val priority: String = TaskPriority.MEDIUM.name,
+    val energyLevel: String = EnergyLevel.FLOW.name,
+    val ifStuckPlan: String = "",
     val assigneeUid: String = "",
     val assigneeName: String = "",
     val dueDateMs: Long = 0L,
@@ -122,6 +417,9 @@ data class SprintTask(
 ) {
     val taskStatus: TaskStatus get() = TaskStatus.fromRaw(status)
     val taskPriority: TaskPriority get() = TaskPriority.fromRaw(priority)
+    val taskEnergy: EnergyLevel get() = EnergyLevel.fromRaw(energyLevel)
+    val nextMicroStep: String?
+        get() = substeps.firstOrNull { it !in completedSubsteps }
 }
 
 @Keep
@@ -141,6 +439,82 @@ data class ProjectFile(
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
     val category: FileCategory get() = FileCategory.fromRaw(fileType)
+}
+
+/**
+ * Working-memory offload item ("Parking Lot") — <3s capture with zero required metadata.
+ */
+@Keep
+@IgnoreExtraProperties
+data class BrainDumpItem(
+    @DocumentId val id: String = "",
+    val projectId: String = "",
+    val creatorId: String = "",
+    val creatorName: String = "",
+    val text: String = "",
+    val triaged: Boolean = false,
+    val triagedTo: String = "",
+    val memberUids: List<String> = emptyList(),
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+/**
+ * Bootstrapped AI Startup Ledger entry supporting INR/USD, recurring burn, cloud credit pools,
+ * Indian TDS (Sec 194J / 194C), GST ITC, and MSME 45-Day (Sec 43B(h)) tracking.
+ */
+@Keep
+@IgnoreExtraProperties
+data class LedgerEntry(
+    @DocumentId val id: String = "",
+    val projectId: String = "",
+    val creatorId: String = "",
+    val title: String = "",
+    val category: String = LedgerCategory.LLM_API.name,
+    val amount: Double = 0.0,
+    val currency: String = CurrencyCode.INR.name,
+    val recurringMonthly: Boolean = true,
+    val creditRemaining: Double = 0.0,
+    val expiryDateMs: Long = 0L,
+    val tdsApplicable: Boolean = false,
+    val tdsRatePercent: Double = 0.0,
+    val gstIncluded: Boolean = false,
+    val msmeVendor: Boolean = false,
+    val vendorInvoiceMs: Long = 0L,
+    val paid: Boolean = true,
+    val notes: String = "",
+    val memberUids: List<String> = emptyList(),
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    val ledgerCategory: LedgerCategory get() = LedgerCategory.fromRaw(category)
+    val currencyCode: CurrencyCode get() = CurrencyCode.fromRaw(currency)
+}
+
+/**
+ * Indian AI Startup Statutory & Data Governance compliance item.
+ */
+@Keep
+@IgnoreExtraProperties
+data class ComplianceItem(
+    @DocumentId val id: String = "",
+    val projectId: String = "",
+    val creatorId: String = "",
+    val title: String = "",
+    val pillar: String = CompliancePillar.DPDP_AI.name,
+    val status: String = ComplianceStatus.PENDING.name,
+    val mandatoryStage: String = "Day-1",
+    val dueDateMs: Long = 0L,
+    val assigneeUid: String = "",
+    val assigneeName: String = "",
+    val evidenceUrl: String = "",
+    val notes: String = "",
+    val memberUids: List<String> = emptyList(),
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    val compliancePillar: CompliancePillar get() = CompliancePillar.fromRaw(pillar)
+    val complianceStatus: ComplianceStatus get() = ComplianceStatus.fromRaw(status)
 }
 
 data class MilestoneEmailDraft(

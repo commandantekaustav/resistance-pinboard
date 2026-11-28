@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Code
@@ -28,6 +29,7 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -37,7 +39,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -50,21 +51,29 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.github.GitHubWorkspaceData
+import com.example.data.model.ComplianceItem
 import com.example.data.model.FileCategory
+import com.example.data.model.LedgerEntry
 import com.example.data.model.Project
 import com.example.data.model.ProjectFile
 import com.example.data.model.SprintTask
+import com.example.domain.StartupOpsEngine
+import com.example.ui.theme.AtisaHairlineCard
 import com.example.ui.theme.MonoFontFamily
+import com.example.ui.theme.asTabularMono
 import com.example.viewmodel.RoleCapabilities
 
 private enum class SearchScope(val label: String) {
     ALL("All"),
-    PROJECT_FILES("Project Files"),
-    GITHUB_FILES("GitHub Repo"),
-    TASKS("Tasks")
+    TASKS("Tasks"),
+    OPS_LEDGER("Runway & Credits"),
+    COMPLIANCE("Compliance"),
+    PROJECT_FILES("Specs & Docs"),
+    GITHUB_FILES("GitHub Repo")
 }
 
 @Composable
@@ -72,6 +81,8 @@ fun SearchScreen(
     project: Project?,
     tasks: List<SprintTask>,
     projectFiles: List<ProjectFile>,
+    ledger: List<LedgerEntry>,
+    compliance: List<ComplianceItem>,
     githubData: GitHubWorkspaceData,
     capabilities: RoleCapabilities,
     onAddProjectFile: (String, String, FileCategory, String, String, String) -> Unit,
@@ -85,7 +96,7 @@ fun SearchScreen(
     if (project == null) {
         Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
             Text(
-                text = "Select or create a project to search files, repo paths, and tasks.",
+                text = "Select or create an Atisa workspace to search tasks, runway ledger, compliance, and code.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -110,7 +121,7 @@ fun SearchScreen(
         if (scope != SearchScope.ALL && scope != SearchScope.GITHUB_FILES) emptyList()
         else githubData.files.filter { entry ->
             normalized.isEmpty() || entry.path.lowercase().contains(normalized)
-        }.take(if (normalized.isEmpty()) 12 else 40)
+        }.take(if (normalized.isEmpty()) 10 else 40)
     }
 
     val matchingTasks = remember(tasks, normalized, scope) {
@@ -119,8 +130,30 @@ fun SearchScreen(
             normalized.isEmpty() ||
                 task.title.lowercase().contains(normalized) ||
                 task.description.lowercase().contains(normalized) ||
+                task.ifStuckPlan.lowercase().contains(normalized) ||
                 task.assigneeName.lowercase().contains(normalized) ||
                 task.substeps.any { it.lowercase().contains(normalized) }
+        }
+    }
+
+    val matchingLedger = remember(ledger, normalized, scope) {
+        if (scope != SearchScope.ALL && scope != SearchScope.OPS_LEDGER) emptyList()
+        else ledger.filter { entry ->
+            normalized.isEmpty() ||
+                entry.title.lowercase().contains(normalized) ||
+                entry.category.lowercase().contains(normalized) ||
+                entry.notes.lowercase().contains(normalized)
+        }
+    }
+
+    val matchingCompliance = remember(compliance, normalized, scope) {
+        if (scope != SearchScope.ALL && scope != SearchScope.COMPLIANCE) emptyList()
+        else compliance.filter { item ->
+            normalized.isEmpty() ||
+                item.title.lowercase().contains(normalized) ||
+                item.pillar.lowercase().contains(normalized) ||
+                item.notes.lowercase().contains(normalized) ||
+                item.mandatoryStage.lowercase().contains(normalized)
         }
     }
 
@@ -140,16 +173,16 @@ fun SearchScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Search Workspace",
+                            text = "Global Search",
                             style = MaterialTheme.typography.headlineMedium
                         )
-                        if (capabilities.canEditContent) {
+                        if (capabilities.canManageFiles) {
                             FilledTonalButton(
                                 onClick = { showAddFileDialog = true },
                                 modifier = Modifier.testTag("add_project_file_button")
                             ) {
                                 Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Text("Index File", modifier = Modifier.padding(start = 6.dp))
+                                Text("Index Doc", modifier = Modifier.padding(start = 6.dp))
                             }
                         }
                     }
@@ -157,7 +190,7 @@ fun SearchScreen(
                     OutlinedTextField(
                         value = query,
                         onValueChange = { query = it },
-                        placeholder = { Text("Search files, GitHub paths, tasks, or tags…") },
+                        placeholder = { Text("Search tasks, DPDP/GST rules, burn items, docs, or repo…") },
                         leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
                         trailingIcon = {
                             if (query.isNotEmpty()) {
@@ -188,19 +221,135 @@ fun SearchScreen(
                 }
             }
 
+            if (matchingTasks.isNotEmpty()) {
+                item {
+                    Text(
+                        text = "TASKS (${matchingTasks.size})",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                items(matchingTasks, key = { "task_${it.id}" }) { task ->
+                    AtisaHairlineCard(
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.TaskAlt,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = task.title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${task.taskEnergy.shortBadge} · ${task.taskStatus.label} · ${task.estimateMinutes}m" +
+                                        if (task.assigneeName.isNotBlank()) " · ${task.assigneeName}" else "",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (matchingLedger.isNotEmpty()) {
+                item {
+                    Text(
+                        text = "RUNWAY & CLOUD CREDITS (${matchingLedger.size})",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                items(matchingLedger, key = { "ledger_${it.id}" }) { entry ->
+                    AtisaHairlineCard(
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.AccountBalanceWallet,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.secondary
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(entry.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    text = "${entry.ledgerCategory.label} · ${if (entry.recurringMonthly) "Monthly" else "One-off / Pool"}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Text(
+                                text = StartupOpsEngine.formatCurrencyAmount(entry.amount, entry.currencyCode),
+                                style = MaterialTheme.typography.titleSmall.asTabularMono(FontWeight.SemiBold)
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (matchingCompliance.isNotEmpty()) {
+                item {
+                    Text(
+                        text = "INDIA & AI COMPLIANCE (${matchingCompliance.size})",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                items(matchingCompliance, key = { "comp_${it.id}" }) { item ->
+                    AtisaHairlineCard(
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Shield,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.tertiary
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(item.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    text = "${item.compliancePillar.shortTag} · ${item.complianceStatus.label} · ${item.mandatoryStage}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             if (matchingFiles.isNotEmpty()) {
                 item {
                     Text(
-                        text = "PROJECT FILES (${matchingFiles.size})",
+                        text = "INDEXED SPECS & DOCS (${matchingFiles.size})",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 items(matchingFiles, key = { "file_${it.id}" }) { file ->
-                    Surface(
+                    AtisaHairlineCard(
                         shape = MaterialTheme.shapes.medium,
-                        color = MaterialTheme.colorScheme.surface,
-                        tonalElevation = 1.dp,
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(MaterialTheme.shapes.medium)
@@ -255,7 +404,7 @@ fun SearchScreen(
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
-                            if (capabilities.canEditContent) {
+                            if (capabilities.canManageFiles) {
                                 IconButton(onClick = { onDeleteProjectFile(file) }) {
                                     Icon(
                                         imageVector = Icons.Outlined.DeleteOutline,
@@ -282,10 +431,8 @@ fun SearchScreen(
                     val ghUrl = if (project.hasGitHubRepo()) {
                         "https://github.com/${project.githubOwner}/${project.githubRepo}/blob/$branch/${entry.path}"
                     } else ""
-                    Surface(
+                    AtisaHairlineCard(
                         shape = MaterialTheme.shapes.medium,
-                        color = MaterialTheme.colorScheme.surface,
-                        tonalElevation = 1.dp,
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(MaterialTheme.shapes.medium)
@@ -331,54 +478,12 @@ fun SearchScreen(
                 }
             }
 
-            if (matchingTasks.isNotEmpty()) {
+            if (matchingFiles.isEmpty() && matchingGithubFiles.isEmpty() &&
+                matchingTasks.isEmpty() && matchingLedger.isEmpty() && matchingCompliance.isEmpty()
+            ) {
                 item {
-                    Text(
-                        text = "MATCHING TASKS (${matchingTasks.size})",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                items(matchingTasks, key = { "task_${it.id}" }) { task ->
-                    Surface(
-                        shape = MaterialTheme.shapes.medium,
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.TaskAlt,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.secondary
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = task.title,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = "${task.taskStatus.label} · ${task.estimateMinutes}m" +
-                                        if (task.assigneeName.isNotBlank()) " · ${task.assigneeName}" else "",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (matchingFiles.isEmpty() && matchingGithubFiles.isEmpty() && matchingTasks.isEmpty()) {
-                item {
-                    Surface(
-                        shape = MaterialTheme.shapes.large,
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    AtisaHairlineCard(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
@@ -387,7 +492,7 @@ fun SearchScreen(
                         ) {
                             Text("No matches found", style = MaterialTheme.typography.titleMedium)
                             Text(
-                                "Try a different keyword, index a project file, or link your team's GitHub repo in Team.",
+                                "Try another keyword, index a spec/doc, or connect your GitHub repository in Team.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -422,7 +527,7 @@ private fun AddProjectFileDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Index Project File", style = MaterialTheme.typography.headlineSmall) },
+        title = { Text("Index Spec or Document", style = MaterialTheme.typography.headlineSmall) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -431,15 +536,15 @@ private fun AddProjectFileDialog(
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it.take(120) },
-                    label = { Text("File or doc name") },
-                    placeholder = { Text("Architecture.md") },
+                    label = { Text("Document or spec name") },
+                    placeholder = { Text("Architecture.md / DPDP-Policy.pdf") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("file_name_input")
                 )
                 OutlinedTextField(
                     value = path,
                     onValueChange = { path = it.take(240) },
-                    label = { Text("Path or folder") },
+                    label = { Text("Logical path or folder") },
                     placeholder = { Text("docs/Architecture.md") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
@@ -459,7 +564,7 @@ private fun AddProjectFileDialog(
                 OutlinedTextField(
                     value = url,
                     onValueChange = { url = it.take(300) },
-                    label = { Text("URL (GitHub, Drive, Figma)") },
+                    label = { Text("URL (GitHub, Drive, Notion, Figma)") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -474,7 +579,7 @@ private fun AddProjectFileDialog(
                     value = tags,
                     onValueChange = { tags = it.take(120) },
                     label = { Text("Tags (comma separated)") },
-                    placeholder = { Text("api, pitch, ui") },
+                    placeholder = { Text("evals, dpdp, infra") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )

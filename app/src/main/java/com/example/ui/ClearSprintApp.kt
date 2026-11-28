@@ -16,11 +16,13 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CenterFocusStrong
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.CenterFocusStrong
 import androidx.compose.material.icons.outlined.CheckCircleOutline
 import androidx.compose.material.icons.outlined.CloudOff
@@ -79,6 +81,7 @@ import com.example.ui.components.MilestoneEmailDialog
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.CreateTaskDialog
 import com.example.ui.screens.FocusDashboardScreen
+import com.example.ui.screens.OpsVaultScreen
 import com.example.ui.screens.SearchScreen
 import com.example.ui.screens.TasksScreen
 import com.example.ui.screens.TeamHubScreen
@@ -98,6 +101,7 @@ enum class AppDestination(
 ) {
     FOCUS("focus", R.string.nav_focus, Icons.Filled.CenterFocusStrong, Icons.Outlined.CenterFocusStrong),
     TASKS("tasks", R.string.nav_tasks, Icons.Filled.CheckCircle, Icons.Outlined.CheckCircleOutline),
+    OPS("ops", R.string.nav_ops, Icons.Filled.AccountBalanceWallet, Icons.Outlined.AccountBalanceWallet),
     SEARCH("search", R.string.nav_search, Icons.Filled.Search, Icons.Outlined.Search),
     TEAM("team", R.string.nav_team, Icons.Filled.Groups, Icons.Outlined.Groups)
 }
@@ -174,7 +178,12 @@ private fun AuthenticatedWorkspace(
     val capabilities by viewModel.capabilities.collectAsStateWithLifecycle()
     val tasksState by viewModel.tasksState.collectAsStateWithLifecycle()
     val filesState by viewModel.filesState.collectAsStateWithLifecycle()
+    val ledgerState by viewModel.ledgerState.collectAsStateWithLifecycle()
+    val complianceState by viewModel.complianceState.collectAsStateWithLifecycle()
+    val brainDumpsState by viewModel.brainDumpsState.collectAsStateWithLifecycle()
+    val selectedEnergyFilter by viewModel.selectedEnergyFilter.collectAsStateWithLifecycle()
     val sprintForecast by viewModel.sprintForecast.collectAsStateWithLifecycle()
+    val startupOpsSummary by viewModel.startupOpsSummary.collectAsStateWithLifecycle()
     val githubData by viewModel.githubData.collectAsStateWithLifecycle()
     val localSettings by viewModel.localSettings.collectAsStateWithLifecycle()
     val timerState by viewModel.timerState.collectAsStateWithLifecycle()
@@ -205,9 +214,14 @@ private fun AuthenticatedWorkspace(
     val projects = (projectsState as? UiState.Success)?.data.orEmpty()
     val tasks = (tasksState as? UiState.Success)?.data.orEmpty()
     val files = (filesState as? UiState.Success)?.data.orEmpty()
+    val ledger = (ledgerState as? UiState.Success)?.data.orEmpty()
+    val compliance = (complianceState as? UiState.Success)?.data.orEmpty()
+    val brainDumps = (brainDumpsState as? UiState.Success)?.data.orEmpty()
     val streamError = (projectsState as? UiState.Error)?.message
         ?: (tasksState as? UiState.Error)?.message
         ?: (filesState as? UiState.Error)?.message
+        ?: (ledgerState as? UiState.Error)?.message
+        ?: (complianceState as? UiState.Error)?.message
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val useNavRail = maxWidth >= 600.dp
@@ -246,7 +260,7 @@ private fun AuthenticatedWorkspace(
                         contentColor = MaterialTheme.colorScheme.onPrimary,
                         modifier = Modifier.testTag("quick_add_task_fab")
                     ) {
-                        Icon(Icons.Filled.Add, contentDescription = "Add sprint task")
+                        Icon(Icons.Filled.Add, contentDescription = "Add execution step")
                     }
                 }
             }
@@ -277,7 +291,6 @@ private fun AuthenticatedWorkspace(
                 }
 
                 Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                    // Calm subtle Offline Mode banner
                     AnimatedVisibility(visible = !isOnline) {
                         Surface(
                             color = MaterialTheme.colorScheme.secondaryContainer,
@@ -303,7 +316,6 @@ private fun AuthenticatedWorkspace(
                         }
                     }
 
-                    // Surface any Firestore stream error calmly without crashing
                     if (streamError != null) {
                         Surface(
                             color = MaterialTheme.colorScheme.errorContainer,
@@ -324,13 +336,21 @@ private fun AuthenticatedWorkspace(
                                 project = activeProject,
                                 tasks = tasks,
                                 forecast = sprintForecast,
+                                opsSummary = startupOpsSummary,
+                                untriagedBrainDumpCount = brainDumps.size,
+                                selectedEnergyFilter = selectedEnergyFilter,
                                 capabilities = capabilities,
                                 calmModeEnabled = localSettings.calmModeEnabled,
                                 timerState = timerState,
                                 formatDeadline = viewModel::formatDeadlineCountdown,
+                                onSelectEnergyFilter = viewModel::setEnergyFilter,
                                 onToggleCalmMode = viewModel::setCalmMode,
                                 onToggleTimer = viewModel::toggleTimer,
+                                onStartTwoMinuteIgnition = viewModel::startTwoMinuteIgnition,
                                 onResetTimer = { viewModel.resetTimer() },
+                                onCaptureBrainDump = viewModel::captureBrainDump,
+                                onOpenTasksInbox = { currentDestination = AppDestination.TASKS },
+                                onOpenOpsScreen = { currentDestination = AppDestination.OPS },
                                 onCompleteTask = { task -> viewModel.updateTaskStatus(task, TaskStatus.DONE) },
                                 onToggleSubstep = viewModel::toggleSubstep,
                                 onPinFocusTask = viewModel::pinFocusTask,
@@ -342,18 +362,43 @@ private fun AuthenticatedWorkspace(
                             AppDestination.TASKS -> TasksScreen(
                                 project = activeProject,
                                 tasks = tasks,
+                                brainDumps = brainDumps,
+                                currentUserId = currentUserId,
                                 capabilities = capabilities,
                                 formatDeadline = viewModel::formatDeadlineCountdown,
                                 onUpdateStatus = viewModel::updateTaskStatus,
                                 onToggleSubstep = viewModel::toggleSubstep,
                                 onPinFocus = viewModel::pinFocusTask,
-                                onDeleteTask = viewModel::deleteTask
+                                onDeleteTask = viewModel::deleteTask,
+                                onTriageBrainDumpToTask = viewModel::triageBrainDumpToTask,
+                                onTriageBrainDumpToCompliance = viewModel::triageBrainDumpToCompliance,
+                                onDismissBrainDump = viewModel::dismissBrainDump
+                            )
+
+                            AppDestination.OPS -> OpsVaultScreen(
+                                project = activeProject,
+                                ledger = ledger,
+                                compliance = compliance,
+                                opsSummary = startupOpsSummary,
+                                capabilities = capabilities,
+                                formatDeadline = viewModel::formatDeadlineCountdown,
+                                onUpdateTreasury = viewModel::updateTreasury,
+                                onAddLedgerEntry = viewModel::addLedgerEntry,
+                                onMarkLedgerPaid = viewModel::markLedgerEntryPaid,
+                                onUpdateCreditRemaining = viewModel::updateCreditPoolRemaining,
+                                onDeleteLedgerEntry = viewModel::deleteLedgerEntry,
+                                onSeedCompliancePack = viewModel::seedIndiaCompliancePack,
+                                onAddComplianceItem = viewModel::addComplianceItem,
+                                onCycleComplianceStatus = viewModel::cycleComplianceStatus,
+                                onDeleteComplianceItem = viewModel::deleteComplianceItem
                             )
 
                             AppDestination.SEARCH -> SearchScreen(
                                 project = activeProject,
                                 tasks = tasks,
                                 projectFiles = files,
+                                ledger = ledger,
+                                compliance = compliance,
                                 githubData = githubData,
                                 capabilities = capabilities,
                                 onAddProjectFile = viewModel::addProjectFile,
@@ -367,6 +412,7 @@ private fun AuthenticatedWorkspace(
                                 capabilities = capabilities,
                                 githubData = githubData,
                                 settings = localSettings,
+                                currentUserId = currentUserId,
                                 currentUserName = currentUserName,
                                 currentUserEmail = currentUserEmail,
                                 formatDeadline = viewModel::formatDeadlineCountdown,
@@ -374,7 +420,12 @@ private fun AuthenticatedWorkspace(
                                 onCreateProjectClick = { showCreateProject = true },
                                 onJoinProjectClick = { showJoinProject = true },
                                 onEditSettingsClick = { showEditSettings = true },
-                                onUpdateMemberRole = viewModel::updateMemberRole,
+                                onRegenerateInviteCode = viewModel::regenerateInviteCode,
+                                onUpdateDefaultJoinRole = viewModel::updateDefaultJoinRole,
+                                onSaveCustomRole = viewModel::saveCustomRole,
+                                onDeleteCustomRole = viewModel::deleteCustomRole,
+                                onUpdateMemberCustomRole = viewModel::updateMemberCustomRole,
+                                onUpdateMemberSupervisor = viewModel::updateMemberSupervisor,
                                 onRemoveMember = viewModel::removeMember,
                                 onRefreshGitHub = { viewModel.refreshGitHubRepo() },
                                 onImportIssue = viewModel::importGitHubIssueAsTask,
@@ -401,7 +452,6 @@ private fun AuthenticatedWorkspace(
         }
     }
 
-    // Dialogs & Milestone Email Automation Sheet
     if (showCreateProject) {
         CreateProjectDialog(
             onDismiss = { showCreateProject = false },
@@ -427,11 +477,13 @@ private fun AuthenticatedWorkspace(
             currentUserId = currentUserId,
             currentUserName = currentUserName,
             onDismiss = { showCreateTask = false },
-            onCreate = { title, desc, priority, uid, name, days, est, milestone, focused, substeps ->
+            onCreate = { title, desc, priority, energyLevel, ifStuckPlan, uid, name, days, est, milestone, focused, substeps ->
                 viewModel.createTask(
                     title = title,
                     description = desc,
                     priority = priority,
+                    energyLevel = energyLevel,
+                    ifStuckPlan = ifStuckPlan,
                     assigneeUid = uid,
                     assigneeName = name,
                     daysUntilDue = days,

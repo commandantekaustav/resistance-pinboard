@@ -2,13 +2,13 @@
   "entities": {
     "UserProfile": {
       "title": "UserProfile",
-      "description": "Private user preferences, ADHD focus timer defaults, and reminder settings isolated per authenticated user.",
+      "description": "Private user preferences, neurodivergent focus timer defaults, and gentle reminder settings isolated per authenticated user.",
       "type": "object",
       "properties": {
         "userId": { "type": "string", "description": "Authenticated Firebase UID" },
         "displayName": { "type": "string", "description": "Display name shown to teammates" },
         "email": { "type": "string", "description": "Private user email visible only to owner" },
-        "focusMinutes": { "type": "integer", "description": "Preferred ADHD focus session duration in minutes (5-90)" },
+        "focusMinutes": { "type": "integer", "description": "Preferred focus session duration in minutes (5-90)" },
         "reminderIntervalMinutes": { "type": "integer", "description": "Gentle check-in reminder interval in minutes (0 = off)" },
         "calmModeEnabled": { "type": "boolean", "description": "Minimalist low-stimulus focus view toggle" },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp written via FieldValue.serverTimestamp()" },
@@ -18,32 +18,42 @@
     },
     "ProjectInvite": {
       "title": "ProjectInvite",
-      "description": "Lookup record keyed by 6-12 char invite code enabling teammates to join a project securely without listing projects.",
+      "description": "Lookup record keyed by 6-12 char invite code enabling teammates to join an Atisa workspace securely without listing projects.",
       "type": "object",
       "properties": {
         "projectId": { "type": "string", "description": "Target project document ID" },
         "ownerId": { "type": "string", "description": "Project owner UID" },
         "projectName": { "type": "string", "description": "Project title preview" },
+        "defaultRoleId": { "type": "string", "description": "CustomRole ID assigned to teammates joining with this code" },
+        "defaultBaseTier": { "type": "string", "enum": ["EDITOR", "VIEWER"], "description": "Firestore RBAC base tier assigned on join" },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp written via FieldValue.serverTimestamp()" }
       },
       "required": ["projectId", "ownerId", "projectName", "createdAt"]
     },
     "Project": {
       "title": "Project",
-      "description": "Collaborative Buildathon project workspace with sprint tracking, GitHub repository coordinates, RBAC roles, and milestone email recipients.",
+      "description": "Atisa Startup OS workspace with sprint tracking, GitHub sync, custom roles & dual hierarchy, INR/USD treasury, body-doubling presence, and shipped momentum.",
       "type": "object",
       "properties": {
         "ownerId": { "type": "string", "description": "Original creator and OWNER UID" },
-        "name": { "type": "string", "description": "Project name" },
-        "description": { "type": "string", "description": "Short calm project goal" },
+        "name": { "type": "string", "description": "Project or venture stream name" },
+        "description": { "type": "string", "description": "Short calm project mission" },
         "sprintName": { "type": "string", "description": "Current sprint title" },
         "sprintDeadlineMs": { "type": "integer", "description": "Sprint deadline epoch milliseconds" },
         "githubOwner": { "type": "string", "description": "Linked GitHub repository owner or org" },
         "githubRepo": { "type": "string", "description": "Linked GitHub repository name" },
         "inviteCode": { "type": "string", "description": "Team invite code (6-12 uppercase alphanumeric)" },
-        "webhookUrl": { "type": "string", "description": "Optional free Google Apps Script email webhook URL" },
+        "webhookUrl": { "type": "string", "description": "Optional Google Apps Script email webhook URL" },
         "memberUids": { "type": "array", "description": "Bounded list of team member UIDs (max 25)" },
-        "roles": { "type": "object", "description": "Map of UID to RBAC role (OWNER, ADMIN, EDITOR, VIEWER)" },
+        "roles": { "type": "object", "description": "Map of UID to RBAC base tier (OWNER, ADMIN, EDITOR, VIEWER)" },
+        "customRoles": { "type": "array", "description": "Custom role definitions with rank (1-100) and granular permission flags" },
+        "memberRoleIds": { "type": "object", "description": "Map of UID to CustomRole ID" },
+        "reportsTo": { "type": "object", "description": "Org-chart reporting map of member UID to supervisor UID" },
+        "defaultJoinRoleId": { "type": "string", "description": "Default CustomRole ID assigned when joining via invite code" },
+        "cashReserveInr": { "type": "number", "description": "Current startup treasury cash balance in INR" },
+        "usdToInrRate": { "type": "number", "description": "Configured USD to INR FX rate for dual-currency burn math" },
+        "shippedMomentumCount": { "type": "integer", "description": "Non-punitive cumulative micro-wins & completed blocks counter" },
+        "activeFocusSessions": { "type": "object", "description": "Map of UID to active Focus/Ignition presence for ambient body-doubling" },
         "memberNames": { "type": "object", "description": "Map of UID to member display name" },
         "milestoneEmails": { "type": "array", "description": "Bounded list of team email addresses for milestone updates (max 10)" },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp written via FieldValue.serverTimestamp()" },
@@ -53,7 +63,7 @@
     },
     "SprintTask": {
       "title": "SprintTask",
-      "description": "Real-time sprint task or milestone with ADHD-friendly micro-substeps, focus marker, and optional GitHub issue reference.",
+      "description": "Real-time sprint task or milestone with energy-state routing, implementation intention (ifStuckPlan), micro-substeps, and focus marker.",
       "type": "object",
       "properties": {
         "projectId": { "type": "string", "description": "Parent project ID" },
@@ -62,10 +72,12 @@
         "description": { "type": "string", "description": "Optional task notes" },
         "status": { "type": "string", "enum": ["TODO", "IN_PROGRESS", "DONE"], "description": "Workflow state" },
         "priority": { "type": "string", "enum": ["LOW", "MEDIUM", "HIGH"], "description": "Priority level" },
+        "energyLevel": { "type": "string", "enum": ["QUICK_WIN", "FLOW", "DEEP_WORK"], "description": "Cognitive energy / spoon state tag" },
+        "ifStuckPlan": { "type": "string", "description": "Gollwitzer If-Then implementation intention when blocked" },
         "assigneeUid": { "type": "string", "description": "Assigned teammate UID or empty" },
         "assigneeName": { "type": "string", "description": "Assigned teammate display name" },
         "dueDateMs": { "type": "integer", "description": "Task deadline epoch milliseconds" },
-        "estimateMinutes": { "type": "integer", "description": "ADHD-friendly effort estimate in minutes" },
+        "estimateMinutes": { "type": "integer", "description": "Effort estimate in minutes" },
         "milestone": { "type": "boolean", "description": "Marks task as a project milestone that triggers email notifications" },
         "focused": { "type": "boolean", "description": "Pinned as the current Focus Now task" },
         "substeps": { "type": "array", "description": "Bounded list of micro-steps (max 10)" },
@@ -95,12 +107,78 @@
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp written via FieldValue.serverTimestamp()" }
       },
       "required": ["projectId", "creatorId", "name", "path", "fileType", "url", "notes", "tags", "memberUids", "createdAt", "updatedAt"]
+    },
+    "LedgerEntry": {
+      "title": "LedgerEntry",
+      "description": "Bootstrapped startup expense, revenue/grant inflow, or cloud/AI credit pool with INR/USD, TDS, GST, and MSME 45-day metadata.",
+      "type": "object",
+      "properties": {
+        "projectId": { "type": "string" },
+        "creatorId": { "type": "string" },
+        "title": { "type": "string" },
+        "category": { "type": "string", "enum": ["LLM_API", "GPU_COMPUTE", "SAAS_INFRA", "CONTRACTOR_LEGAL", "CLOUD_CREDIT", "REVENUE_GRANT"] },
+        "amount": { "type": "number" },
+        "currency": { "type": "string", "enum": ["INR", "USD"] },
+        "recurringMonthly": { "type": "boolean" },
+        "creditRemaining": { "type": "number" },
+        "expiryDateMs": { "type": "integer" },
+        "tdsApplicable": { "type": "boolean" },
+        "tdsRatePercent": { "type": "number" },
+        "gstIncluded": { "type": "boolean" },
+        "msmeVendor": { "type": "boolean" },
+        "vendorInvoiceMs": { "type": "integer" },
+        "paid": { "type": "boolean" },
+        "notes": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["projectId", "creatorId", "title", "category", "amount", "currency", "recurringMonthly", "creditRemaining", "expiryDateMs", "tdsApplicable", "tdsRatePercent", "gstIncluded", "msmeVendor", "vendorInvoiceMs", "paid", "notes", "memberUids", "createdAt", "updatedAt"]
+    },
+    "ComplianceItem": {
+      "title": "ComplianceItem",
+      "description": "India statutory & AI governance compliance item (DPDP Act 2023, MCA/ROC, DPIIT/IP, GST/LUT/TDS).",
+      "type": "object",
+      "properties": {
+        "projectId": { "type": "string" },
+        "creatorId": { "type": "string" },
+        "title": { "type": "string" },
+        "pillar": { "type": "string", "enum": ["DPDP_AI", "MCA_ROC", "DPIIT_IP", "GST_TDS"] },
+        "status": { "type": "string", "enum": ["PENDING", "IN_REVIEW", "COMPLIANT"] },
+        "mandatoryStage": { "type": "string" },
+        "dueDateMs": { "type": "integer" },
+        "assigneeUid": { "type": "string" },
+        "assigneeName": { "type": "string" },
+        "evidenceUrl": { "type": "string" },
+        "notes": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["projectId", "creatorId", "title", "pillar", "status", "mandatoryStage", "dueDateMs", "assigneeUid", "assigneeName", "evidenceUrl", "notes", "memberUids", "createdAt", "updatedAt"]
+    },
+    "BrainDumpItem": {
+      "title": "BrainDumpItem",
+      "description": "Zero-friction working-memory parking lot item captured during focus sessions and triaged later.",
+      "type": "object",
+      "properties": {
+        "projectId": { "type": "string" },
+        "creatorId": { "type": "string" },
+        "creatorName": { "type": "string" },
+        "text": { "type": "string" },
+        "triaged": { "type": "boolean" },
+        "triagedTo": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["projectId", "creatorId", "creatorName", "text", "triaged", "triagedTo", "memberUids", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },
-      "description": "Private user settings and ADHD focus preferences"
+      "description": "Private user settings and focus preferences"
     },
     "/project_invites/{inviteCode}": {
       "schema": { "$ref": "#/entities/ProjectInvite" },
@@ -108,15 +186,27 @@
     },
     "/projects/{projectId}": {
       "schema": { "$ref": "#/entities/Project" },
-      "description": "Collaborative Buildathon projects with RBAC roles and GitHub config"
+      "description": "Atisa startup workspaces with custom RBAC, hierarchy, treasury, and presence"
     },
     "/projects/{projectId}/tasks/{taskId}": {
       "schema": { "$ref": "#/entities/SprintTask" },
-      "description": "Project sprint tasks and milestones with denormalized memberUids"
+      "description": "Project sprint tasks and milestones with energy routing and if-stuck plans"
     },
     "/projects/{projectId}/files/{fileId}": {
       "schema": { "$ref": "#/entities/ProjectFile" },
-      "description": "Searchable project files and documents with denormalized memberUids"
+      "description": "Searchable project files and documents"
+    },
+    "/projects/{projectId}/ledger/{entryId}": {
+      "schema": { "$ref": "#/entities/LedgerEntry" },
+      "description": "Bootstrapped INR/USD expenses, cloud credits, and grants"
+    },
+    "/projects/{projectId}/compliance/{itemId}": {
+      "schema": { "$ref": "#/entities/ComplianceItem" },
+      "description": "India DPDP, MCA, DPIIT, and GST/TDS compliance items"
+    },
+    "/projects/{projectId}/brain_dumps/{dumpId}": {
+      "schema": { "$ref": "#/entities/BrainDumpItem" },
+      "description": "Working-memory brain-dump inbox"
     }
   }
 }

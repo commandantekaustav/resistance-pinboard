@@ -12,9 +12,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -22,11 +25,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.example.data.model.CustomRole
 import com.example.data.model.MilestoneEmailDraft
 import com.example.data.model.Project
+import com.example.data.model.ProjectRole
 
 @Composable
 fun CreateProjectDialog(
@@ -43,8 +49,8 @@ fun CreateProjectDialog(
 ) {
     var name by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
-    var sprintName by remember { mutableStateOf("Sprint 1 — Buildathon MVP") }
-    var daysText by remember { mutableStateOf("7") }
+    var sprintName by remember { mutableStateOf("Sprint 1 — Core Milestone") }
+    var daysText by remember { mutableStateOf("14") }
     var githubOwner by remember { mutableStateOf("") }
     var githubRepo by remember { mutableStateOf("") }
     var emails by remember { mutableStateOf("") }
@@ -53,7 +59,7 @@ fun CreateProjectDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                text = "New Team Project",
+                text = "New Atisa Workspace",
                 style = MaterialTheme.typography.headlineSmall
             )
         },
@@ -65,8 +71,8 @@ fun CreateProjectDialog(
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it.take(80) },
-                    label = { Text("Project name") },
-                    placeholder = { Text("Google Buildathon App") },
+                    label = { Text("Workspace / Stream name") },
+                    placeholder = { Text("Atisa Core Platform") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("project_name_input")
                 )
@@ -376,4 +382,196 @@ fun MilestoneEmailDialog(
             }
         }
     )
+}
+
+@Composable
+fun CustomRoleDialog(
+    existingRole: CustomRole?,
+    maxAllowedRank: Int,
+    onDismiss: () -> Unit,
+    onSave: (CustomRole) -> Unit,
+    onDelete: ((String) -> Unit)? = null
+) {
+    val cappedMax = maxAllowedRank.coerceIn(1, 99)
+    var name by remember(existingRole?.id) { mutableStateOf(existingRole?.name ?: "") }
+    var description by remember(existingRole?.id) { mutableStateOf(existingRole?.description ?: "") }
+    var rank by remember(existingRole?.id) {
+        mutableStateOf((existingRole?.rank ?: (cappedMax / 2).coerceAtLeast(20)).coerceIn(1, cappedMax).toFloat())
+    }
+    var baseTier by remember(existingRole?.id) {
+        mutableStateOf(
+            when (existingRole?.tier) {
+                ProjectRole.ADMIN -> ProjectRole.ADMIN
+                ProjectRole.VIEWER -> ProjectRole.VIEWER
+                else -> ProjectRole.EDITOR
+            }
+        )
+    }
+    var canEditTasks by remember(existingRole?.id) { mutableStateOf(existingRole?.canEditTasks ?: true) }
+    var canDeleteAnyTask by remember(existingRole?.id) { mutableStateOf(existingRole?.canDeleteAnyTask ?: false) }
+    var canManageFiles by remember(existingRole?.id) { mutableStateOf(existingRole?.canManageFiles ?: true) }
+    var canManageOps by remember(existingRole?.id) { mutableStateOf(existingRole?.canManageOps ?: false) }
+    var canManageMembers by remember(existingRole?.id) { mutableStateOf(existingRole?.canManageMembers ?: false) }
+    var canManageRoles by remember(existingRole?.id) { mutableStateOf(existingRole?.canManageRoles ?: false) }
+    var canManageSettings by remember(existingRole?.id) { mutableStateOf(existingRole?.canManageSettings ?: false) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = if (existingRole == null) "Create Custom Role" else "Edit ${existingRole.name}",
+                style = MaterialTheme.typography.headlineSmall
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it.take(40) },
+                    label = { Text("Role title") },
+                    placeholder = { Text("e.g. QA Lead, Designer, Intern") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("custom_role_name_input")
+                )
+                OutlinedTextField(
+                    value = description,
+                    onValueChange = { description = it.take(120) },
+                    label = { Text("Role description") },
+                    placeholder = { Text("What this role owns in the sprint") },
+                    maxLines = 2,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Text(
+                    text = "Hierarchy Rank: ${rank.toInt()} (max $cappedMax)",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Slider(
+                    value = rank,
+                    onValueChange = { rank = it },
+                    valueRange = 1f..cappedMax.toFloat(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text(
+                    text = "Higher-ranked roles outrank lower ones for member management, reporting lines, and task assignment.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                Text("Base Security Tier", style = MaterialTheme.typography.labelMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(ProjectRole.ADMIN, ProjectRole.EDITOR, ProjectRole.VIEWER).forEach { tier ->
+                        FilterChip(
+                            selected = baseTier == tier,
+                            onClick = {
+                                baseTier = tier
+                                if (tier == ProjectRole.VIEWER) {
+                                    canEditTasks = false
+                                    canDeleteAnyTask = false
+                                    canManageFiles = false
+                                    canManageOps = false
+                                    canManageMembers = false
+                                    canManageRoles = false
+                                    canManageSettings = false
+                                }
+                            },
+                            label = { Text(tier.label) }
+                        )
+                    }
+                }
+
+                PermissionSwitchRow("Edit & create tasks", canEditTasks && baseTier != ProjectRole.VIEWER, baseTier != ProjectRole.VIEWER) {
+                    canEditTasks = it
+                }
+                PermissionSwitchRow("Delete any lower-rank task", canDeleteAnyTask && baseTier != ProjectRole.VIEWER, baseTier != ProjectRole.VIEWER) {
+                    canDeleteAnyTask = it
+                }
+                PermissionSwitchRow("Manage project files", canManageFiles && baseTier != ProjectRole.VIEWER, baseTier != ProjectRole.VIEWER) {
+                    canManageFiles = it
+                }
+                PermissionSwitchRow("Manage Runway, Credits & Compliance", canManageOps && baseTier != ProjectRole.VIEWER, baseTier != ProjectRole.VIEWER) {
+                    canManageOps = it
+                }
+                PermissionSwitchRow("Manage members & reporting", canManageMembers && baseTier == ProjectRole.ADMIN, baseTier == ProjectRole.ADMIN) {
+                    canManageMembers = it
+                }
+                PermissionSwitchRow("Create & edit custom roles", canManageRoles && baseTier == ProjectRole.ADMIN, baseTier == ProjectRole.ADMIN) {
+                    canManageRoles = it
+                }
+                PermissionSwitchRow("Edit workspace settings", canManageSettings && baseTier == ProjectRole.ADMIN, baseTier == ProjectRole.ADMIN) {
+                    canManageSettings = it
+                }
+
+                if (existingRole != null && !existingRole.systemRole && onDelete != null) {
+                    TextButton(
+                        onClick = {
+                            onDelete(existingRole.id)
+                            onDismiss()
+                        }
+                    ) {
+                        Text("Delete custom role", color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val saved = CustomRole(
+                        id = existingRole?.id ?: "ROLE_${System.currentTimeMillis()}",
+                        name = name.trim(),
+                        description = description.trim().ifBlank { "${baseTier.label} custom role" },
+                        rank = rank.toInt().coerceIn(1, cappedMax),
+                        baseTier = baseTier.name,
+                        canEditTasks = canEditTasks && baseTier != ProjectRole.VIEWER,
+                        canDeleteAnyTask = canDeleteAnyTask && baseTier != ProjectRole.VIEWER,
+                        canManageFiles = canManageFiles && baseTier != ProjectRole.VIEWER,
+                        canManageOps = canManageOps && baseTier != ProjectRole.VIEWER,
+                        canManageMembers = canManageMembers && baseTier == ProjectRole.ADMIN,
+                        canManageRoles = canManageRoles && baseTier == ProjectRole.ADMIN,
+                        canManageSettings = canManageSettings && baseTier == ProjectRole.ADMIN,
+                        systemRole = existingRole?.systemRole ?: false
+                    )
+                    onSave(saved)
+                    onDismiss()
+                },
+                enabled = name.isNotBlank(),
+                modifier = Modifier.testTag("save_custom_role_button")
+            ) {
+                Text("Save Role")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}
+
+@Composable
+private fun PermissionSwitchRow(
+    label: String,
+    checked: Boolean,
+    enabled: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            enabled = enabled
+        )
+    }
 }

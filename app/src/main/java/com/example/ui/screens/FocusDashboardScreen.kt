@@ -3,14 +3,18 @@ package com.example.ui.screens
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -20,15 +24,18 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.CheckCircleOutline
 import androidx.compose.material.icons.outlined.GroupAdd
 import androidx.compose.material.icons.outlined.Refresh
@@ -38,15 +45,20 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -55,30 +67,47 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.model.ActiveFocusPresence
+import com.example.data.model.EnergyLevel
 import com.example.data.model.Project
 import com.example.data.model.SprintTask
 import com.example.data.model.TaskStatus
 import com.example.domain.SprintForecast
+import com.example.domain.StartupOpsEngine
+import com.example.domain.StartupOpsSummary
 import com.example.ui.components.SprintForecastCard
-import com.example.ui.theme.MonoFontFamily
+import com.example.ui.theme.AtisaHairlineCard
+import com.example.ui.theme.asTabularMono
+import com.example.ui.theme.horizonSemanticColor
 import com.example.viewmodel.FocusTimerState
 import com.example.viewmodel.RoleCapabilities
+import java.util.Locale
 
 @Composable
 fun FocusDashboardScreen(
     project: Project?,
     tasks: List<SprintTask>,
     forecast: SprintForecast,
+    opsSummary: StartupOpsSummary,
+    untriagedBrainDumpCount: Int,
+    selectedEnergyFilter: EnergyLevel?,
     capabilities: RoleCapabilities,
     calmModeEnabled: Boolean,
     timerState: FocusTimerState,
     formatDeadline: (Long) -> String,
+    onSelectEnergyFilter: (EnergyLevel?) -> Unit,
     onToggleCalmMode: (Boolean) -> Unit,
-    onToggleTimer: () -> Unit,
+    onToggleTimer: (String) -> Unit,
+    onStartTwoMinuteIgnition: (String) -> Unit,
     onResetTimer: () -> Unit,
+    onCaptureBrainDump: (String) -> Unit,
+    onOpenTasksInbox: () -> Unit,
+    onOpenOpsScreen: () -> Unit,
     onCompleteTask: (SprintTask) -> Unit,
     onToggleSubstep: (SprintTask, String) -> Unit,
     onPinFocusTask: (SprintTask) -> Unit,
@@ -95,12 +124,30 @@ fun FocusDashboardScreen(
     }
 
     val openTasks = tasks.filter { it.taskStatus != TaskStatus.DONE }
+    val energyFilteredOpen = if (selectedEnergyFilter == null) {
+        openTasks
+    } else {
+        openTasks.filter { it.taskEnergy == selectedEnergyFilter }
+    }
     val doneCount = tasks.count { it.taskStatus == TaskStatus.DONE }
     val milestoneDone = tasks.count { it.milestone && it.taskStatus == TaskStatus.DONE }
     val milestoneTotal = tasks.count { it.milestone }
     val progressFraction = if (tasks.isEmpty()) 0f else doneCount.toFloat() / tasks.size.toFloat()
-    val focusTask = openTasks.firstOrNull { it.focused } ?: openTasks.firstOrNull()
-    val upcomingTasks = openTasks.filter { it.id != focusTask?.id }.take(if (calmModeEnabled) 2 else 5)
+    val focusTask = energyFilteredOpen.firstOrNull { it.focused }
+        ?: energyFilteredOpen.firstOrNull()
+        ?: if (selectedEnergyFilter == null) openTasks.firstOrNull() else null
+    val upcomingTasks = energyFilteredOpen.filter { it.id != focusTask?.id }.take(if (calmModeEnabled) 2 else 4)
+    val coFocusPeers = remember(project) { project.activeCoFocusPeers() }
+
+    val sprintRemainingFraction = remember(project.sprintDeadlineMs, project.createdAt) {
+        if (project.sprintDeadlineMs <= 0L) 1f
+        else {
+            val now = System.currentTimeMillis()
+            val start = project.createdAt?.toDate()?.time ?: (now - 7 * 86_400_000L)
+            val totalSpan = (project.sprintDeadlineMs - start).coerceAtLeast(86_400_000L)
+            ((project.sprintDeadlineMs - now).toFloat() / totalSpan.toFloat()).coerceIn(0f, 1f)
+        }
+    }
 
     Box(
         modifier = Modifier.fillMaxSize(),
@@ -111,9 +158,9 @@ fun FocusDashboardScreen(
                 .fillMaxSize()
                 .widthIn(max = 680.dp),
             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp)
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Minimalist Header + Calm Mode toggle
+            // 1. Precision Header + Shipped Momentum + Calm Mode
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -121,11 +168,21 @@ fun FocusDashboardScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = project.sprintName.uppercase(),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = project.sprintName.uppercase(),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = "· MOMENTUM ${project.shippedMomentumCount}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                         Spacer(Modifier.height(2.dp))
                         Text(
                             text = project.name,
@@ -142,7 +199,7 @@ fun FocusDashboardScreen(
                             Icon(
                                 imageVector = Icons.Outlined.SelfImprovement,
                                 contentDescription = "Toggle Calm Mode",
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(16.dp)
                             )
                         },
                         modifier = Modifier.testTag("calm_mode_toggle")
@@ -150,33 +207,84 @@ fun FocusDashboardScreen(
                 }
             }
 
-            // 1. ADHD Focus Now Hero Card (Always prioritized first!)
+            // 2. Live Team Body-Doubling Strip (Ambient Co-Working Presence)
+            if (coFocusPeers.isNotEmpty()) {
+                item {
+                    BodyDoublingPresenceStrip(peers = coFocusPeers)
+                }
+            }
+
+            // 3. Cognitive Energy / Spoon State Router
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    FilterChip(
+                        selected = selectedEnergyFilter == null,
+                        onClick = { onSelectEnergyFilter(null) },
+                        label = { Text("All States") }
+                    )
+                    EnergyLevel.entries.forEach { level ->
+                        FilterChip(
+                            selected = selectedEnergyFilter == level,
+                            onClick = { onSelectEnergyFilter(level) },
+                            label = { Text(level.shortBadge) },
+                            modifier = Modifier.testTag("energy_filter_${level.name.lowercase()}")
+                        )
+                    }
+                }
+            }
+
+            // 4. Primary Focus Now Hero Card (2m Ignition + If-Stuck Plan + Spatial Time Depletion)
             item {
                 FocusNowHeroCard(
                     focusTask = focusTask,
+                    energyFilter = selectedEnergyFilter,
                     canEdit = capabilities.canEditContent,
                     timerState = timerState,
                     formatDeadline = formatDeadline,
-                    onToggleTimer = onToggleTimer,
+                    onToggleTimer = { onToggleTimer(focusTask?.title ?: "Sprint focus") },
+                    onStartTwoMinuteIgnition = { onStartTwoMinuteIgnition(focusTask?.title ?: "2m micro-start") },
                     onResetTimer = onResetTimer,
                     onCompleteTask = onCompleteTask,
                     onToggleSubstep = onToggleSubstep,
+                    onClearEnergyFilter = { onSelectEnergyFilter(null) },
                     onQuickAddTaskClick = onQuickAddTaskClick
                 )
             }
 
-            // 2. Sprint Progress, Forecast & Delay Estimator (hidden in Calm Mode to minimize stimulus)
+            // 5. Working-Memory Brain-Dump Bar (<3s Thought Offload without context-switching)
+            if (capabilities.canEditContent) {
+                item {
+                    QuickBrainDumpBar(
+                        untriagedCount = untriagedBrainDumpCount,
+                        onCapture = onCaptureBrainDump,
+                        onOpenInbox = onOpenTasksInbox
+                    )
+                }
+            }
+
+            // 6. Spatial Sprint Horizon + Startup Ops Pulse + Forecast (hidden in Calm Mode)
             item {
                 AnimatedVisibility(visible = !calmModeEnabled) {
                     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        SprintProgressCard(
+                        SprintProgressAndHorizonCard(
                             progress = progressFraction,
+                            sprintRemainingFraction = sprintRemainingFraction,
                             doneCount = doneCount,
                             totalCount = tasks.size,
                             milestoneDone = milestoneDone,
                             milestoneTotal = milestoneTotal,
                             deadlineLabel = formatDeadline(project.sprintDeadlineMs),
-                            roleLabel = capabilities.role.label
+                            roleLabel = "${capabilities.customRole.name} · R${capabilities.rank}"
+                        )
+                        StartupOpsPulseStrip(
+                            opsSummary = opsSummary,
+                            onOpenOps = onOpenOpsScreen
                         )
                         SprintForecastCard(
                             forecast = forecast,
@@ -187,14 +295,14 @@ fun FocusDashboardScreen(
                 }
             }
 
-            // 3. Up Next / Deadlines (strictly capped to reduce overwhelm)
+            // 7. Capped Up Next Queue
             if (upcomingTasks.isNotEmpty()) {
                 item {
                     Text(
-                        text = if (calmModeEnabled) "NEXT TWO STEPS" else "UPCOMING DEADLINES",
+                        text = if (calmModeEnabled) "NEXT TWO STEPS" else "UP NEXT IN QUEUE",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 4.dp)
+                        modifier = Modifier.padding(top = 2.dp)
                     )
                 }
                 items(upcomingTasks, key = { it.id }) { task ->
@@ -214,35 +322,223 @@ fun FocusDashboardScreen(
 }
 
 @Composable
+private fun BodyDoublingPresenceStrip(peers: List<ActiveFocusPresence>) {
+    AtisaHairlineCard(
+        shape = MaterialTheme.shapes.medium,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary)
+                    )
+                    Text(
+                        text = "CO-FOCUS BODY DOUBLING · ${peers.size} ACTIVE",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+            peers.take(3).forEach { p ->
+                val modeTag = if (p.mode == "IGNITION_2M") "2M IGNITION" else "IN FOCUS"
+                Text(
+                    text = "${p.userName} [$modeTag] → ${p.taskTitle}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickBrainDumpBar(
+    untriagedCount: Int,
+    onCapture: (String) -> Unit,
+    onOpenInbox: () -> Unit
+) {
+    var draft by remember { mutableStateOf("") }
+    AtisaHairlineCard(
+        shape = MaterialTheme.shapes.medium,
+        containerColor = MaterialTheme.colorScheme.surface,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "WORKING-MEMORY PARKING LOT",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (untriagedCount > 0) {
+                    Text(
+                        text = "$untriagedCount parked → Triage",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.clickable { onOpenInbox() }
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedTextField(
+                    value = draft,
+                    onValueChange = { draft = it.take(300) },
+                    placeholder = { Text("Park intrusive idea or todo without losing focus…") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(
+                        onDone = {
+                            if (draft.isNotBlank()) {
+                                onCapture(draft)
+                                draft = ""
+                            }
+                        }
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("brain_dump_input")
+                )
+                FilledTonalButton(
+                    onClick = {
+                        if (draft.isNotBlank()) {
+                            onCapture(draft)
+                            draft = ""
+                        }
+                    },
+                    enabled = draft.isNotBlank(),
+                    modifier = Modifier.testTag("park_thought_button")
+                ) {
+                    Text("Park")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StartupOpsPulseStrip(
+    opsSummary: StartupOpsSummary,
+    onOpenOps: () -> Unit
+) {
+    val runwayText = opsSummary.runwayMonths?.let {
+        String.format(Locale.US, "%.1f mo", it)
+    } ?: if (opsSummary.cashReserveInr > 0.0) "∞ Self-funded" else "Set cash"
+    val creditsText = StartupOpsEngine.formatInrCompact(opsSummary.totalCloudCreditsRemainingInr)
+    val complianceText = if (opsSummary.totalComplianceCount == 0) {
+        "Seed 12"
+    } else {
+        "${opsSummary.complianceScorePct}% (${opsSummary.compliantCount}/${opsSummary.totalComplianceCount})"
+    }
+
+    AtisaHairlineCard(
+        shape = MaterialTheme.shapes.medium,
+        containerColor = MaterialTheme.colorScheme.surface,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.medium)
+            .clickable { onOpenOps() }
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            PulseMetricColumn(label = "RUNWAY", value = runwayText, modifier = Modifier.weight(1f))
+            PulseMetricColumn(label = "AI CREDITS", value = creditsText, modifier = Modifier.weight(1f))
+            PulseMetricColumn(label = "INDIA COMPLIANCE", value = complianceText, modifier = Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+private fun PulseMetricColumn(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleSmall.asTabularMono(FontWeight.SemiBold),
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
 private fun FocusNowHeroCard(
     focusTask: SprintTask?,
+    energyFilter: EnergyLevel?,
     canEdit: Boolean,
     timerState: FocusTimerState,
     formatDeadline: (Long) -> String,
     onToggleTimer: () -> Unit,
+    onStartTwoMinuteIgnition: () -> Unit,
     onResetTimer: () -> Unit,
     onCompleteTask: (SprintTask) -> Unit,
     onToggleSubstep: (SprintTask, String) -> Unit,
+    onClearEnergyFilter: () -> Unit,
     onQuickAddTaskClick: () -> Unit
 ) {
-    val animatedTimerProgress by animateFloatAsState(
-        targetValue = timerState.progress,
+    val animatedTimerRemaining by animateFloatAsState(
+        targetValue = timerState.remainingFraction,
         animationSpec = spring(),
-        label = "timerProgress"
+        label = "timerRemaining"
     )
     val mins = timerState.remainingSeconds / 60
     val secs = timerState.remainingSeconds % 60
-    val formattedClock = String.format("%02d:%02d", mins, secs)
+    val formattedClock = String.format(Locale.US, "%02d:%02d", mins, secs)
+    val timerBarColor = horizonSemanticColor(animatedTimerRemaining)
 
-    Surface(
+    AtisaHairlineCard(
         shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 2.dp,
+        containerColor = MaterialTheme.colorScheme.surface,
+        borderColor = if (timerState.running) MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
+        else MaterialTheme.colorScheme.outlineVariant,
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
-            modifier = Modifier.padding(22.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            modifier = Modifier.padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -250,19 +546,27 @@ private fun FocusNowHeroCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Surface(
-                    shape = RoundedCornerShape(50),
-                    color = MaterialTheme.colorScheme.primaryContainer
+                    shape = RoundedCornerShape(6.dp),
+                    color = if (timerState.isIgnitionMode) {
+                        MaterialTheme.colorScheme.secondaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.primaryContainer
+                    }
                 ) {
                     Text(
-                        text = "FOCUS NOW",
+                        text = if (timerState.isIgnitionMode) "2M IGNITION ACTIVE" else "FOCUS NOW",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                        color = if (timerState.isIgnitionMode) {
+                            MaterialTheme.colorScheme.onSecondaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        },
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                     )
                 }
                 if (focusTask != null) {
                     Text(
-                        text = "${focusTask.estimateMinutes}m · ${formatDeadline(focusTask.dueDateMs)}",
+                        text = "${focusTask.taskEnergy.shortBadge} · ${focusTask.estimateMinutes}m · ${formatDeadline(focusTask.dueDateMs)}",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -271,26 +575,41 @@ private fun FocusNowHeroCard(
 
             if (focusTask == null) {
                 Column(
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.padding(vertical = 8.dp)
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.padding(vertical = 4.dp)
                 ) {
                     Text(
-                        text = "Clear slate — nothing urgent.",
+                        text = if (energyFilter != null) {
+                            "No open ${energyFilter.label} tasks."
+                        } else {
+                            "Clear slate — zero open blockers."
+                        },
                         style = MaterialTheme.typography.titleLarge
                     )
                     Text(
-                        text = "Add one small, concrete step to start your next Buildathon focus block.",
+                        text = if (energyFilter != null) {
+                            "Switch back to All States or add a ${energyFilter.label} micro-step."
+                        } else {
+                            "Define one concrete, low-friction step to start your next execution block."
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    if (canEdit) {
-                        Button(
-                            onClick = onQuickAddTaskClick,
-                            modifier = Modifier.testTag("empty_focus_add_task_button")
-                        ) {
-                            Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text("Add first focus task")
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (energyFilter != null) {
+                            OutlinedButton(onClick = onClearEnergyFilter) {
+                                Text("Show All States")
+                            }
+                        }
+                        if (canEdit) {
+                            Button(
+                                onClick = onQuickAddTaskClick,
+                                modifier = Modifier.testTag("empty_focus_add_task_button")
+                            ) {
+                                Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Add Focus Step")
+                            }
                         }
                     }
                 }
@@ -313,7 +632,7 @@ private fun FocusNowHeroCard(
                                     imageVector = Icons.Filled.Flag,
                                     contentDescription = "Milestone",
                                     tint = MaterialTheme.colorScheme.secondary,
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier.size(16.dp)
                                 )
                             }
                             Text(
@@ -334,48 +653,74 @@ private fun FocusNowHeroCard(
                         }
                     }
 
-                    // Minimalist circular breathing focus timer
-                    val ringTrack = MaterialTheme.colorScheme.surfaceVariant
-                    val ringActive = MaterialTheme.colorScheme.primary
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier.size(84.dp)
+                    // Tabular Depleting Clock Box
+                    Surface(
+                        shape = MaterialTheme.shapes.medium,
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                     ) {
-                        Canvas(modifier = Modifier.fillMaxSize()) {
-                            val strokeWidth = 6.dp.toPx()
-                            val diameter = size.minDimension - strokeWidth
-                            val topLeft = Offset(strokeWidth / 2f, strokeWidth / 2f)
-                            drawArc(
-                                color = ringTrack,
-                                startAngle = 0f,
-                                sweepAngle = 360f,
-                                useCenter = false,
-                                topLeft = topLeft,
-                                size = Size(diameter, diameter),
-                                style = Stroke(width = strokeWidth)
+                        Column(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                text = formattedClock,
+                                style = MaterialTheme.typography.headlineSmall.asTabularMono(FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurface
                             )
-                            drawArc(
-                                color = ringActive,
-                                startAngle = -90f,
-                                sweepAngle = (animatedTimerProgress * 360f).coerceIn(0f, 360f),
-                                useCenter = false,
-                                topLeft = topLeft,
-                                size = Size(diameter, diameter),
-                                style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
+                            Text(
+                                text = if (timerState.isIgnitionMode) "STARTER" else "REMAINING",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        Text(
-                            text = formattedClock,
-                            style = MaterialTheme.typography.titleSmall.copy(fontFamily = MonoFontFamily),
-                            color = MaterialTheme.colorScheme.onSurface
+                    }
+                }
+
+                // Spatial Time-Blindness Depletion Bar (shrinking physical block like a Time Timer)
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(8.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(animatedTimerRemaining)
+                                .fillMaxHeight()
+                                .background(timerBarColor)
                         )
                     }
                 }
 
-                // ADHD-friendly chunked micro-steps
+                // Implementation Intention ("If-Then" Obstacle Shield)
+                if (focusTask.ifStuckPlan.isNotBlank()) {
+                    Surface(
+                        shape = MaterialTheme.shapes.small,
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "IF BLOCKED → ${focusTask.ifStuckPlan}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        )
+                    }
+                }
+
+                // Micro-steps (highlights next physical action during 2m Ignition)
                 if (focusTask.substeps.isNotEmpty()) {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        focusTask.substeps.take(4).forEach { step ->
+                    val visibleSteps = if (timerState.isIgnitionMode) {
+                        listOfNotNull(focusTask.nextMicroStep)
+                    } else {
+                        focusTask.substeps.take(4)
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        visibleSteps.forEach { step ->
                             val isChecked = step in focusTask.completedSubsteps
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -408,17 +753,17 @@ private fun FocusNowHeroCard(
                     }
                 }
 
-                // Timer + Complete controls
+                // Execution Controls: Start Focus + 2m Ignition + Reset + Ship
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Button(
                         onClick = onToggleTimer,
                         modifier = Modifier
                             .weight(1f)
-                            .height(48.dp)
+                            .height(46.dp)
                             .testTag("focus_timer_toggle_button")
                     ) {
                         Icon(
@@ -429,20 +774,32 @@ private fun FocusNowHeroCard(
                         Spacer(Modifier.width(6.dp))
                         Text(if (timerState.running) "Pause" else "Start Focus")
                     }
+                    if (!timerState.running) {
+                        OutlinedButton(
+                            onClick = onStartTwoMinuteIgnition,
+                            modifier = Modifier
+                                .height(46.dp)
+                                .testTag("two_minute_ignition_button")
+                        ) {
+                            Icon(Icons.Filled.Bolt, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("2m Start")
+                        }
+                    }
                     FilledTonalIconButton(
                         onClick = onResetTimer,
-                        modifier = Modifier.size(48.dp).testTag("focus_timer_reset_button")
+                        modifier = Modifier.size(46.dp).testTag("focus_timer_reset_button")
                     ) {
                         Icon(Icons.Outlined.Refresh, contentDescription = "Reset focus timer")
                     }
                     if (canEdit) {
                         FilledTonalButton(
                             onClick = { onCompleteTask(focusTask) },
-                            modifier = Modifier.height(48.dp).testTag("complete_focus_task_button")
+                            modifier = Modifier.height(46.dp).testTag("complete_focus_task_button")
                         ) {
                             Icon(Icons.Filled.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Done")
+                            Spacer(Modifier.width(4.dp))
+                            Text("Ship")
                         }
                     }
                 }
@@ -452,8 +809,9 @@ private fun FocusNowHeroCard(
 }
 
 @Composable
-private fun SprintProgressCard(
+private fun SprintProgressAndHorizonCard(
     progress: Float,
+    sprintRemainingFraction: Float,
     doneCount: Int,
     totalCount: Int,
     milestoneDone: Int,
@@ -469,97 +827,110 @@ private fun SprintProgressCard(
     val pct = (progress * 100).toInt()
     val trackColor = MaterialTheme.colorScheme.surfaceVariant
     val primaryColor = MaterialTheme.colorScheme.primary
+    val horizonColor = horizonSemanticColor(sprintRemainingFraction)
 
-    Surface(
+    AtisaHairlineCard(
         shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        containerColor = MaterialTheme.colorScheme.surface,
         modifier = Modifier.fillMaxWidth()
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(20.dp),
-            horizontalArrangement = Arrangement.spacedBy(20.dp),
-            verticalAlignment = Alignment.CenterVertically
+        Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier.size(74.dp)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(18.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val stroke = 7.dp.toPx()
-                    val diameter = size.minDimension - stroke
-                    val offset = Offset(stroke / 2f, stroke / 2f)
-                    drawArc(
-                        color = trackColor,
-                        startAngle = 0f,
-                        sweepAngle = 360f,
-                        useCenter = false,
-                        topLeft = offset,
-                        size = Size(diameter, diameter),
-                        style = Stroke(width = stroke)
-                    )
-                    drawArc(
-                        color = primaryColor,
-                        startAngle = -90f,
-                        sweepAngle = (animatedProgress * 360f).coerceIn(0f, 360f),
-                        useCenter = false,
-                        topLeft = offset,
-                        size = Size(diameter, diameter),
-                        style = Stroke(width = stroke, cap = StrokeCap.Round)
-                    )
-                }
-                Text(
-                    text = "$pct%",
-                    style = MaterialTheme.typography.titleMedium.copy(fontFamily = MonoFontFamily),
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-            }
-
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Text(
-                    text = "Sprint Progress",
-                    style = MaterialTheme.typography.titleMedium
-                )
-                Text(
-                    text = "$doneCount of $totalCount tasks completed",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.size(68.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.CalendarToday,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.secondary,
-                            modifier = Modifier.size(14.dp)
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val stroke = 6.dp.toPx()
+                        val diameter = size.minDimension - stroke
+                        val offset = Offset(stroke / 2f, stroke / 2f)
+                        drawArc(
+                            color = trackColor,
+                            startAngle = 0f,
+                            sweepAngle = 360f,
+                            useCenter = false,
+                            topLeft = offset,
+                            size = Size(diameter, diameter),
+                            style = Stroke(width = stroke)
                         )
-                        Text(
-                            text = deadlineLabel,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.secondary
+                        drawArc(
+                            color = primaryColor,
+                            startAngle = -90f,
+                            sweepAngle = (animatedProgress * 360f).coerceIn(0f, 360f),
+                            useCenter = false,
+                            topLeft = offset,
+                            size = Size(diameter, diameter),
+                            style = Stroke(width = stroke, cap = StrokeCap.Round)
                         )
                     }
                     Text(
-                        text = "$milestoneDone/$milestoneTotal milestones",
+                        text = "$pct%",
+                        style = MaterialTheme.typography.titleMedium.asTabularMono(FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = "Sprint Execution & Time Horizon",
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    Text(
+                        text = "$doneCount/$totalCount tasks · $milestoneDone/$milestoneTotal milestones",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = "$roleLabel · $deadlineLabel",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            // Spatial Sprint Time-Horizon Bar
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "SPRINT TIME REMAINING",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    Text(
+                        text = "${(sprintRemainingFraction * 100).toInt()}% window left",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = horizonColor
+                    )
                 }
-                Text(
-                    text = "Role: $roleLabel",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary
-                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(sprintRemainingFraction)
+                            .fillMaxHeight()
+                            .background(horizonColor)
+                    )
+                }
             }
         }
     }
@@ -573,10 +944,9 @@ private fun UpcomingTaskRow(
     onPinFocus: () -> Unit,
     onMarkDone: () -> Unit
 ) {
-    Surface(
+    AtisaHairlineCard(
         shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 1.dp,
+        containerColor = MaterialTheme.colorScheme.surface,
         modifier = Modifier
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.medium)
@@ -585,9 +955,9 @@ private fun UpcomingTaskRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             IconButton(
                 onClick = onMarkDone,
@@ -624,22 +994,22 @@ private fun UpcomingTaskRow(
                     )
                 }
                 Text(
-                    text = "${task.estimateMinutes}m · $deadlineText" +
+                    text = "${task.taskEnergy.shortBadge} · ${task.estimateMinutes}m · $deadlineText" +
                         if (task.assigneeName.isNotBlank()) " · ${task.assigneeName}" else "",
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             if (canEdit) {
                 Surface(
-                    shape = CircleShape,
+                    shape = RoundedCornerShape(6.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerHigh
                 ) {
                     Text(
                         text = "Focus",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                     )
                 }
             }
@@ -658,55 +1028,49 @@ private fun EmptyWorkspaceHero(
             .padding(24.dp),
         contentAlignment = Alignment.Center
     ) {
-        Column(
-            modifier = Modifier.widthIn(max = 400.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(18.dp)
+        AtisaHairlineCard(
+            modifier = Modifier.widthIn(max = 420.dp)
         ) {
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.primaryContainer,
-                modifier = Modifier.size(72.dp)
+            Column(
+                modifier = Modifier.padding(24.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Outlined.SelfImprovement,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.size(34.dp)
-                    )
+                Text(
+                    text = "ATISA // WORKSPACE",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Text(
+                    text = "Initialize your execution & runway workspace",
+                    style = MaterialTheme.typography.headlineMedium
+                )
+                Text(
+                    text = "Create an internal Atisa project or enter a teammate's 6-character invite code to sync tasks, custom hierarchies, INR/USD burn, and India AI compliance in real time.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Button(
+                    onClick = onCreateProjectClick,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("empty_create_project_button")
+                ) {
+                    Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Create Atisa Workspace")
                 }
-            }
-            Text(
-                text = "Start a calm sprint",
-                style = MaterialTheme.typography.headlineMedium
-            )
-            Text(
-                text = "Create your Google Buildathon project or enter a teammate's invite code to sync in real time.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Button(
-                onClick = onCreateProjectClick,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp)
-                    .testTag("empty_create_project_button")
-            ) {
-                Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Create Buildathon Project")
-            }
-            OutlinedButton(
-                onClick = onJoinProjectClick,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp)
-                    .testTag("empty_join_project_button")
-            ) {
-                Icon(Icons.Outlined.GroupAdd, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Join with Invite Code")
+                OutlinedButton(
+                    onClick = onJoinProjectClick,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("empty_join_project_button")
+                ) {
+                    Icon(Icons.Outlined.GroupAdd, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Join with Invite Code")
+                }
             }
         }
     }

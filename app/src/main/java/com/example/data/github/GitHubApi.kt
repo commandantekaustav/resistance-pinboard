@@ -123,7 +123,7 @@ class GitHubRepository {
             .addInterceptor { chain ->
                 val req = chain.request().newBuilder()
                     .header("Accept", "application/vnd.github+json")
-                    .header("User-Agent", "ClearSprint-Android")
+                    .header("User-Agent", "Atisa-OS-Android")
                     .build()
                 chain.proceed(req)
             }

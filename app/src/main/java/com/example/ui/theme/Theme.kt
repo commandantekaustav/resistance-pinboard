@@ -1,12 +1,17 @@
 package com.example.ui.theme
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
+import androidx.compose.material3.Surface
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.dp
 import com.example.data.model.ThemeMode
 
@@ -70,13 +75,46 @@ private val DarkColorScheme = darkColorScheme(
     onErrorContainer = DarkOnErrorContainer
 )
 
+// Tighter, architectural corner geometry — eliminates bubbly consumer "AI slop" cards
 val ClearSprintShapes = Shapes(
-    extraSmall = RoundedCornerShape(8.dp),
-    small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(18.dp),
-    large = RoundedCornerShape(24.dp),
-    extraLarge = RoundedCornerShape(28.dp)
+    extraSmall = RoundedCornerShape(6.dp),
+    small = RoundedCornerShape(8.dp),
+    medium = RoundedCornerShape(12.dp),
+    large = RoundedCornerShape(16.dp),
+    extraLarge = RoundedCornerShape(20.dp)
 )
+
+/**
+ * Crisp 1dp hairline-bordered container with zero muddy shadow elevation.
+ */
+@Composable
+fun AtisaHairlineCard(
+    modifier: Modifier = Modifier,
+    shape: Shape = MaterialTheme.shapes.large,
+    containerColor: Color = MaterialTheme.colorScheme.surface,
+    borderColor: Color = MaterialTheme.colorScheme.outlineVariant,
+    content: @Composable () -> Unit
+) {
+    Surface(
+        modifier = modifier,
+        shape = shape,
+        color = containerColor,
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp,
+        border = BorderStroke(1.dp, borderColor),
+        content = content
+    )
+}
+
+@Composable
+fun horizonSemanticColor(remainingFraction: Float): Color {
+    val isDark = MaterialTheme.colorScheme.background == DarkBackground
+    return when {
+        remainingFraction >= 0.45f -> if (isDark) HorizonCalmDark else HorizonCalmLight
+        remainingFraction >= 0.20f -> if (isDark) HorizonSteadyDark else HorizonSteadyLight
+        else -> if (isDark) HorizonWarmDark else HorizonWarmLight
+    }
+}
 
 @Composable
 fun ClearSprintTheme(

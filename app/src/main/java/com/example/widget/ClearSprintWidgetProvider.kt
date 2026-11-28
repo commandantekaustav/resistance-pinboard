@@ -64,7 +64,7 @@ class ClearSprintWidgetProvider : AppWidgetProvider() {
             val showProgress = sp.getBoolean(PreferencesRepository.KEY_SHOW_PROGRESS, true)
             val showDeadline = sp.getBoolean(PreferencesRepository.KEY_SHOW_DEADLINE, true)
 
-            val projectName = sp.getString(PreferencesRepository.KEY_PROJECT_NAME, "ClearSprint") ?: "ClearSprint"
+            val projectName = sp.getString(PreferencesRepository.KEY_PROJECT_NAME, "Atisa") ?: "Atisa"
             val deadlineText = sp.getString(PreferencesRepository.KEY_DEADLINE_TEXT, "Ready to focus") ?: "Ready to focus"
             val focusTitle = sp.getString(
                 PreferencesRepository.KEY_FOCUS_TITLE,

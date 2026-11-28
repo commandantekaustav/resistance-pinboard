@@ -62,6 +62,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.github.GitHubIssueDto
 import com.example.data.github.GitHubWorkspaceData
+import com.example.data.model.CustomRole
 import com.example.data.model.LocalSettings
 import com.example.data.model.Project
 import com.example.data.model.ProjectRole
@@ -69,7 +70,9 @@ import com.example.data.model.SprintTask
 import com.example.data.model.TaskStatus
 import com.example.data.model.ThemeMode
 import com.example.data.model.WidgetConfig
+import com.example.ui.components.CustomRoleDialog
 import com.example.ui.components.FocusAndWidgetPanel
+import com.example.ui.theme.AtisaHairlineCard
 import com.example.ui.theme.MonoFontFamily
 import com.example.viewmodel.RoleCapabilities
 
@@ -87,6 +90,7 @@ fun TeamHubScreen(
     capabilities: RoleCapabilities,
     githubData: GitHubWorkspaceData,
     settings: LocalSettings,
+    currentUserId: String,
     currentUserName: String,
     currentUserEmail: String,
     formatDeadline: (Long) -> String,
@@ -94,7 +98,12 @@ fun TeamHubScreen(
     onCreateProjectClick: () -> Unit,
     onJoinProjectClick: () -> Unit,
     onEditSettingsClick: () -> Unit,
-    onUpdateMemberRole: (String, ProjectRole) -> Unit,
+    onRegenerateInviteCode: () -> Unit,
+    onUpdateDefaultJoinRole: (CustomRole) -> Unit,
+    onSaveCustomRole: (CustomRole) -> Unit,
+    onDeleteCustomRole: (String) -> Unit,
+    onUpdateMemberCustomRole: (String, CustomRole) -> Unit,
+    onUpdateMemberSupervisor: (String, String?) -> Unit,
     onRemoveMember: (String) -> Unit,
     onRefreshGitHub: () -> Unit,
     onImportIssue: (GitHubIssueDto) -> Unit,
@@ -176,12 +185,18 @@ fun TeamHubScreen(
                         WorkspaceAndRbacSection(
                             projects = projects,
                             activeProject = activeProject,
+                            currentUserId = currentUserId,
                             capabilities = capabilities,
                             onSelectProject = onSelectProject,
                             onCreateProjectClick = onCreateProjectClick,
                             onJoinProjectClick = onJoinProjectClick,
                             onEditSettingsClick = onEditSettingsClick,
-                            onUpdateMemberRole = onUpdateMemberRole,
+                            onRegenerateInviteCode = onRegenerateInviteCode,
+                            onUpdateDefaultJoinRole = onUpdateDefaultJoinRole,
+                            onSaveCustomRole = onSaveCustomRole,
+                            onDeleteCustomRole = onDeleteCustomRole,
+                            onUpdateMemberCustomRole = onUpdateMemberCustomRole,
+                            onUpdateMemberSupervisor = onUpdateMemberSupervisor,
                             onRemoveMember = onRemoveMember,
                             onShowMessage = onShowMessage
                         )
@@ -230,23 +245,31 @@ fun TeamHubScreen(
 private fun WorkspaceAndRbacSection(
     projects: List<Project>,
     activeProject: Project?,
+    currentUserId: String,
     capabilities: RoleCapabilities,
     onSelectProject: (String) -> Unit,
     onCreateProjectClick: () -> Unit,
     onJoinProjectClick: () -> Unit,
     onEditSettingsClick: () -> Unit,
-    onUpdateMemberRole: (String, ProjectRole) -> Unit,
+    onRegenerateInviteCode: () -> Unit,
+    onUpdateDefaultJoinRole: (CustomRole) -> Unit,
+    onSaveCustomRole: (CustomRole) -> Unit,
+    onDeleteCustomRole: (String) -> Unit,
+    onUpdateMemberCustomRole: (String, CustomRole) -> Unit,
+    onUpdateMemberSupervisor: (String, String?) -> Unit,
     onRemoveMember: (String) -> Unit,
     onShowMessage: (String) -> Unit
 ) {
     val clipboard = LocalClipboardManager.current
+    var showCreateRoleDialog by remember { mutableStateOf(false) }
+    var editingRole by remember { mutableStateOf<CustomRole?>(null) }
+    var defaultJoinMenuOpen by remember { mutableStateOf(false) }
 
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         // Project switcher + Create/Join
-        Surface(
+        AtisaHairlineCard(
             shape = MaterialTheme.shapes.large,
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 1.dp,
+            containerColor = MaterialTheme.colorScheme.surface,
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
@@ -340,12 +363,20 @@ private fun WorkspaceAndRbacSection(
             }
         }
 
-        // Team Invite Code + RBAC Member Access Control
+        // Team Invite Code + Custom Roles & Dual Hierarchy
         if (activeProject != null) {
-            Surface(
+            val allRoles = remember(activeProject) { activeProject.effectiveCustomRoles() }
+            val defaultJoinRole = remember(activeProject) { activeProject.defaultJoinRole() }
+            val joinEligibleRoles = remember(allRoles) {
+                allRoles.filter { it.tier in setOf(ProjectRole.EDITOR, ProjectRole.VIEWER) }
+            }
+            val sortedMembers = remember(activeProject) {
+                activeProject.memberUids.sortedByDescending { activeProject.rankFor(it) }
+            }
+
+            AtisaHairlineCard(
                 shape = MaterialTheme.shapes.large,
-                color = MaterialTheme.colorScheme.surface,
-                tonalElevation = 1.dp,
+                containerColor = MaterialTheme.colorScheme.surface,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
@@ -362,44 +393,113 @@ private fun WorkspaceAndRbacSection(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Icon(Icons.Outlined.Shield, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                            Text("Role-Based Access Control", style = MaterialTheme.typography.titleMedium)
+                            Text("Team Hierarchy & Roles", style = MaterialTheme.typography.titleMedium)
                         }
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable {
-                                    clipboard.setText(AnnotatedString(activeProject.inviteCode))
-                                    onShowMessage("Invite code ${activeProject.inviteCode} copied!")
-                                }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        clipboard.setText(AnnotatedString(activeProject.inviteCode))
+                                        onShowMessage("Invite code ${activeProject.inviteCode} copied!")
+                                    }
                             ) {
-                                Text(
-                                    text = activeProject.inviteCode,
-                                    style = MaterialTheme.typography.labelLarge.copy(fontFamily = MonoFontFamily),
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                                Icon(Icons.Outlined.ContentCopy, contentDescription = "Copy invite code", modifier = Modifier.size(14.dp))
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = activeProject.inviteCode,
+                                        style = MaterialTheme.typography.labelLarge.copy(fontFamily = MonoFontFamily),
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    Icon(Icons.Outlined.ContentCopy, contentDescription = "Copy invite code", modifier = Modifier.size(14.dp))
+                                }
+                            }
+                            if (capabilities.canManageSettings) {
+                                IconButton(
+                                    onClick = onRegenerateInviteCode,
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Outlined.Refresh,
+                                        contentDescription = "Generate new invite code",
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
                             }
                         }
                     }
 
-                    Text(
-                        text = "Share the invite code above so Buildathon teammates join as Editors. Owners and Admins can adjust permissions below.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    // Default Invite Role Selector
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "New invitees join as:",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Box {
+                            FilterChip(
+                                selected = true,
+                                onClick = {
+                                    if (capabilities.canManageRoles || capabilities.canManageSettings) {
+                                        defaultJoinMenuOpen = true
+                                    }
+                                },
+                                label = { Text("${defaultJoinRole.name} (Rank ${defaultJoinRole.rank})") }
+                            )
+                            DropdownMenu(
+                                expanded = defaultJoinMenuOpen,
+                                onDismissRequest = { defaultJoinMenuOpen = false }
+                            ) {
+                                joinEligibleRoles.forEach { role ->
+                                    DropdownMenuItem(
+                                        text = { Text("${role.name} · Rank ${role.rank} (${role.tier.label})") },
+                                        onClick = {
+                                            defaultJoinMenuOpen = false
+                                            onUpdateDefaultJoinRole(role)
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
 
-                    activeProject.memberUids.forEach { memberUid ->
+                    // Members & Org-Chart Reporting Tree (sorted by hierarchy rank)
+                    sortedMembers.forEach { memberUid ->
                         val memberName = activeProject.memberNames[memberUid] ?: "Teammate"
-                        val role = activeProject.roleFor(memberUid)
+                        val customRole = activeProject.customRoleFor(memberUid)
                         val isOwner = memberUid == activeProject.ownerId
+                        val supervisorUid = activeProject.reportsTo[memberUid]
+                        val supervisorName = supervisorUid?.let { activeProject.memberNames[it] }
+                        val canManageTarget = capabilities.canManageMembers && activeProject.canOutrank(currentUserId, memberUid)
                         var menuOpen by remember(memberUid) { mutableStateOf(false) }
+                        var supervisorMenuOpen by remember(memberUid) { mutableStateOf(false) }
+
+                        val assignableRoles = remember(allRoles, currentUserId, activeProject) {
+                            val actorRank = activeProject.rankFor(currentUserId)
+                            allRoles.filter { r ->
+                                r.tier != ProjectRole.OWNER &&
+                                    (currentUserId == activeProject.ownerId || r.rank < actorRank)
+                            }
+                        }
+                        val eligibleSupervisors = remember(activeProject, memberUid) {
+                            activeProject.memberUids.filter { candidateUid ->
+                                candidateUid != memberUid &&
+                                    !activeProject.wouldCreateReportingCycle(memberUid, candidateUid) &&
+                                    activeProject.rankFor(candidateUid) >= activeProject.rankFor(memberUid)
+                            }
+                        }
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -420,9 +520,25 @@ private fun WorkspaceAndRbacSection(
                                 }
                             }
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(text = memberName, style = MaterialTheme.typography.titleSmall)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(text = memberName, style = MaterialTheme.typography.titleSmall)
+                                    Text(
+                                        text = "R${customRole.rank}",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily),
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
                                 Text(
-                                    text = role.description,
+                                    text = if (supervisorName != null) {
+                                        "Reports to $supervisorName · ${customRole.description}"
+                                    } else if (isOwner) {
+                                        "Top of hierarchy · ${customRole.description}"
+                                    } else {
+                                        customRole.description
+                                    },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
@@ -432,22 +548,29 @@ private fun WorkspaceAndRbacSection(
                             Box {
                                 FilterChip(
                                     selected = isOwner,
-                                    onClick = { if (capabilities.canManageRoles && !isOwner) menuOpen = true },
-                                    label = { Text(role.label) }
+                                    onClick = { if (canManageTarget) menuOpen = true },
+                                    label = { Text(customRole.name) }
                                 )
                                 DropdownMenu(
                                     expanded = menuOpen,
                                     onDismissRequest = { menuOpen = false }
                                 ) {
-                                    listOf(ProjectRole.ADMIN, ProjectRole.EDITOR, ProjectRole.VIEWER).forEach { r ->
+                                    assignableRoles.forEach { r ->
                                         DropdownMenuItem(
-                                            text = { Text("${r.label} — ${r.description}") },
+                                            text = { Text("${r.name} (Rank ${r.rank}) — ${r.tier.label}") },
                                             onClick = {
                                                 menuOpen = false
-                                                onUpdateMemberRole(memberUid, r)
+                                                onUpdateMemberCustomRole(memberUid, r)
                                             }
                                         )
                                     }
+                                    DropdownMenuItem(
+                                        text = { Text("Set supervisor / Reports to…", color = MaterialTheme.colorScheme.primary) },
+                                        onClick = {
+                                            menuOpen = false
+                                            supervisorMenuOpen = true
+                                        }
+                                    )
                                     DropdownMenuItem(
                                         text = { Text("Remove member", color = MaterialTheme.colorScheme.error) },
                                         onClick = {
@@ -456,12 +579,127 @@ private fun WorkspaceAndRbacSection(
                                         }
                                     )
                                 }
+                                DropdownMenu(
+                                    expanded = supervisorMenuOpen,
+                                    onDismissRequest = { supervisorMenuOpen = false }
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text("No supervisor (Top level)") },
+                                        onClick = {
+                                            supervisorMenuOpen = false
+                                            onUpdateMemberSupervisor(memberUid, null)
+                                        }
+                                    )
+                                    eligibleSupervisors.forEach { supUid ->
+                                        val supName = activeProject.memberNames[supUid] ?: "Teammate"
+                                        val supRank = activeProject.rankFor(supUid)
+                                        DropdownMenuItem(
+                                            text = { Text("$supName (Rank $supRank)") },
+                                            onClick = {
+                                                supervisorMenuOpen = false
+                                                onUpdateMemberSupervisor(memberUid, supUid)
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Custom Roles Ladder Card
+            AtisaHairlineCard(
+                shape = MaterialTheme.shapes.large,
+                containerColor = MaterialTheme.colorScheme.surface,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Custom Roles & Rank Ladder", style = MaterialTheme.typography.titleMedium)
+                        if (capabilities.canManageRoles) {
+                            FilledTonalButton(
+                                onClick = { showCreateRoleDialog = true },
+                                modifier = Modifier.testTag("add_custom_role_button")
+                            ) {
+                                Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("New Role")
+                            }
+                        }
+                    }
+
+                    allRoles.forEach { role ->
+                        val canEditThisRole = capabilities.canManageRoles &&
+                            role.id != ProjectRole.OWNER.name &&
+                            (currentUserId == activeProject.ownerId || role.rank < capabilities.rank)
+                        Surface(
+                            shape = MaterialTheme.shapes.medium,
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(MaterialTheme.shapes.medium)
+                                .clickable(enabled = canEditThisRole) { editingRole = role }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text(role.name, style = MaterialTheme.typography.titleSmall)
+                                        Text(
+                                            text = "Rank ${role.rank} · ${role.tier.label}",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily),
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                    Text(
+                                        text = role.description,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                if (canEditThisRole) {
+                                    Text(
+                                        text = "Edit",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
         }
+    }
+
+    if (activeProject != null && (showCreateRoleDialog || editingRole != null)) {
+        val maxRank = if (currentUserId == activeProject.ownerId) 99 else (capabilities.rank - 1).coerceAtLeast(1)
+        CustomRoleDialog(
+            existingRole = editingRole,
+            maxAllowedRank = maxRank,
+            onDismiss = {
+                showCreateRoleDialog = false
+                editingRole = null
+            },
+            onSave = onSaveCustomRole,
+            onDelete = onDeleteCustomRole
+        )
     }
 }
 
@@ -481,10 +719,9 @@ private fun GitHubIntegrationSection(
     var tokenInput by remember(savedToken) { mutableStateOf(savedToken) }
 
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Surface(
+        AtisaHairlineCard(
             shape = MaterialTheme.shapes.large,
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 1.dp,
+            containerColor = MaterialTheme.colorScheme.surface,
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
@@ -580,10 +817,9 @@ private fun GitHubIntegrationSection(
 
         // Recent Commits
         if (githubData.commits.isNotEmpty()) {
-            Surface(
+            AtisaHairlineCard(
                 shape = MaterialTheme.shapes.large,
-                color = MaterialTheme.colorScheme.surface,
-                tonalElevation = 1.dp,
+                containerColor = MaterialTheme.colorScheme.surface,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
@@ -632,10 +868,9 @@ private fun GitHubIntegrationSection(
 
         // Open Issues -> One-tap Import to Sprint Board
         if (githubData.issues.isNotEmpty()) {
-            Surface(
+            AtisaHairlineCard(
                 shape = MaterialTheme.shapes.large,
-                color = MaterialTheme.colorScheme.surface,
-                tonalElevation = 1.dp,
+                containerColor = MaterialTheme.colorScheme.surface,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
@@ -674,9 +909,9 @@ private fun GitHubIntegrationSection(
         }
 
         // Optional local GitHub PAT (stored strictly on-device in DataStore)
-        Surface(
+        AtisaHairlineCard(
             shape = MaterialTheme.shapes.large,
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(

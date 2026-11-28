@@ -57,7 +57,9 @@ service cloud.firestore {
     function isValidProjectInvite(data) {
       return isValidId(data.projectId) &&
              data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
-             data.projectName is string && data.projectName.size() >= 1 && data.projectName.size() <= 80;
+             data.projectName is string && data.projectName.size() >= 1 && data.projectName.size() <= 80 &&
+             (!('defaultRoleId' in data) || (data.defaultRoleId is string && data.defaultRoleId.size() >= 1 && data.defaultRoleId.size() <= 64)) &&
+             (!('defaultBaseTier' in data) || (data.defaultBaseTier in ['EDITOR', 'VIEWER']));
     }
 
     function isValidProject(data) {
@@ -74,7 +76,15 @@ service cloud.firestore {
              data.memberUids[0] is string && data.memberUids[0].size() <= 128 &&
              data.roles is map && data.roles.size() >= 1 && data.roles.size() <= 25 &&
              data.memberNames is map && data.memberNames.size() >= 1 && data.memberNames.size() <= 25 &&
-             isValidStringList(data.milestoneEmails, 10, 120);
+             isValidStringList(data.milestoneEmails, 10, 120) &&
+             (!('customRoles' in data) || (data.customRoles is list && data.customRoles.size() <= 20)) &&
+             (!('memberRoleIds' in data) || (data.memberRoleIds is map && data.memberRoleIds.size() <= 25)) &&
+             (!('reportsTo' in data) || (data.reportsTo is map && data.reportsTo.size() <= 25)) &&
+             (!('defaultJoinRoleId' in data) || (data.defaultJoinRoleId is string && data.defaultJoinRoleId.size() >= 1 && data.defaultJoinRoleId.size() <= 64)) &&
+             (!('cashReserveInr' in data) || (data.cashReserveInr is number && data.cashReserveInr >= 0)) &&
+             (!('usdToInrRate' in data) || (data.usdToInrRate is number && data.usdToInrRate > 0 && data.usdToInrRate <= 500)) &&
+             (!('shippedMomentumCount' in data) || (data.shippedMomentumCount is int && data.shippedMomentumCount >= 0)) &&
+             (!('activeFocusSessions' in data) || (data.activeFocusSessions is map && data.activeFocusSessions.size() <= 25));
     }
 
     function isValidTask(data, projectId) {
@@ -84,6 +94,8 @@ service cloud.firestore {
              data.description is string && data.description.size() <= 1000 &&
              data.status in ['TODO', 'IN_PROGRESS', 'DONE'] &&
              data.priority in ['LOW', 'MEDIUM', 'HIGH'] &&
+             (!('energyLevel' in data) || data.energyLevel in ['QUICK_WIN', 'FLOW', 'DEEP_WORK']) &&
+             (!('ifStuckPlan' in data) || (data.ifStuckPlan is string && data.ifStuckPlan.size() <= 240)) &&
              data.assigneeUid is string && data.assigneeUid.size() <= 128 &&
              data.assigneeName is string && data.assigneeName.size() <= 60 &&
              data.dueDateMs is int && data.dueDateMs >= 0 &&
@@ -106,6 +118,54 @@ service cloud.firestore {
              data.url is string && data.url.size() <= 300 &&
              data.notes is string && data.notes.size() <= 600 &&
              isValidStringList(data.tags, 8, 40) &&
+             data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 25 &&
+             data.memberUids[0] is string && data.memberUids[0].size() <= 128;
+    }
+
+    function isValidLedgerEntry(data, projectId) {
+      return data.projectId == projectId &&
+             data.creatorId is string && data.creatorId.size() >= 1 && data.creatorId.size() <= 128 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             data.category in ['LLM_API', 'GPU_COMPUTE', 'SAAS_INFRA', 'CONTRACTOR_LEGAL', 'CLOUD_CREDIT', 'REVENUE_GRANT'] &&
+             data.amount is number && data.amount >= 0 &&
+             data.currency in ['INR', 'USD'] &&
+             data.recurringMonthly is bool &&
+             data.creditRemaining is number && data.creditRemaining >= 0 &&
+             data.expiryDateMs is int && data.expiryDateMs >= 0 &&
+             data.tdsApplicable is bool &&
+             data.tdsRatePercent is number && data.tdsRatePercent >= 0 && data.tdsRatePercent <= 30 &&
+             data.gstIncluded is bool &&
+             data.msmeVendor is bool &&
+             data.vendorInvoiceMs is int && data.vendorInvoiceMs >= 0 &&
+             data.paid is bool &&
+             data.notes is string && data.notes.size() <= 600 &&
+             data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 25 &&
+             data.memberUids[0] is string && data.memberUids[0].size() <= 128;
+    }
+
+    function isValidComplianceItem(data, projectId) {
+      return data.projectId == projectId &&
+             data.creatorId is string && data.creatorId.size() >= 1 && data.creatorId.size() <= 128 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
+             data.pillar in ['DPDP_AI', 'MCA_ROC', 'DPIIT_IP', 'GST_TDS'] &&
+             data.status in ['PENDING', 'IN_REVIEW', 'COMPLIANT'] &&
+             data.mandatoryStage is string && data.mandatoryStage.size() >= 1 && data.mandatoryStage.size() <= 40 &&
+             data.dueDateMs is int && data.dueDateMs >= 0 &&
+             data.assigneeUid is string && data.assigneeUid.size() <= 128 &&
+             data.assigneeName is string && data.assigneeName.size() <= 60 &&
+             data.evidenceUrl is string && data.evidenceUrl.size() <= 300 &&
+             data.notes is string && data.notes.size() <= 600 &&
+             data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 25 &&
+             data.memberUids[0] is string && data.memberUids[0].size() <= 128;
+    }
+
+    function isValidBrainDump(data, projectId) {
+      return data.projectId == projectId &&
+             data.creatorId is string && data.creatorId.size() >= 1 && data.creatorId.size() <= 128 &&
+             data.creatorName is string && data.creatorName.size() <= 60 &&
+             data.text is string && data.text.size() >= 1 && data.text.size() <= 400 &&
+             data.triaged is bool &&
+             data.triagedTo is string && data.triagedTo.size() <= 40 &&
              data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 25 &&
              data.memberUids[0] is string && data.memberUids[0].size() <= 128;
     }
@@ -145,15 +205,27 @@ service cloud.firestore {
       allow create: if isSignedIn() &&
                        isValidInviteCode(inviteCode) &&
                        isValidProjectInvite(incoming()) &&
-                       incoming().ownerId == request.auth.uid &&
                        incoming().keys().hasAll(['projectId', 'ownerId', 'projectName', 'createdAt']) &&
-                       incoming().keys().hasOnly(['projectId', 'ownerId', 'projectName', 'createdAt']) &&
+                       incoming().keys().hasOnly(['projectId', 'ownerId', 'projectName', 'defaultRoleId', 'defaultBaseTier', 'createdAt']) &&
                        isValidTimestamp(incoming().createdAt) &&
                        exists(/databases/$(database)/documents/projects/$(incoming().projectId)) &&
-                       get(/databases/$(database)/documents/projects/$(incoming().projectId)).data.ownerId == request.auth.uid;
+                       (
+                         get(/databases/$(database)/documents/projects/$(incoming().projectId)).data.ownerId == request.auth.uid ||
+                         isProjectRole(incoming().projectId, ['OWNER', 'ADMIN'])
+                       ) &&
+                       incoming().ownerId == get(/databases/$(database)/documents/projects/$(incoming().projectId)).data.ownerId;
 
-      allow update: if false;
-      allow delete: if isSignedIn() && isValidInviteCode(inviteCode) && existing().ownerId == request.auth.uid;
+      allow update: if isSignedIn() &&
+                       isValidInviteCode(inviteCode) &&
+                       isValidProjectInvite(incoming()) &&
+                       incoming().projectId == existing().projectId &&
+                       incoming().ownerId == existing().ownerId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['projectName', 'defaultRoleId', 'defaultBaseTier']) &&
+                       isProjectRole(existing().projectId, ['OWNER', 'ADMIN']);
+
+      allow delete: if isSignedIn() && isValidInviteCode(inviteCode) &&
+                       (existing().ownerId == request.auth.uid || isProjectRole(existing().projectId, ['OWNER', 'ADMIN']));
     }
 
     // --- 3. Team Projects with Action-Based RBAC ---
@@ -170,7 +242,7 @@ service cloud.firestore {
                        incoming().roles[request.auth.uid] == 'OWNER' &&
                        incoming().memberNames.keys().hasOnly([request.auth.uid]) &&
                        incoming().keys().hasAll(['ownerId', 'name', 'description', 'sprintName', 'sprintDeadlineMs', 'githubOwner', 'githubRepo', 'inviteCode', 'webhookUrl', 'memberUids', 'roles', 'memberNames', 'milestoneEmails', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['ownerId', 'name', 'description', 'sprintName', 'sprintDeadlineMs', 'githubOwner', 'githubRepo', 'inviteCode', 'webhookUrl', 'memberUids', 'roles', 'memberNames', 'milestoneEmails', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['ownerId', 'name', 'description', 'sprintName', 'sprintDeadlineMs', 'githubOwner', 'githubRepo', 'inviteCode', 'webhookUrl', 'memberUids', 'roles', 'memberNames', 'milestoneEmails', 'customRoles', 'memberRoleIds', 'reportsTo', 'defaultJoinRoleId', 'cashReserveInr', 'usdToInrRate', 'shippedMomentumCount', 'activeFocusSessions', 'createdAt', 'updatedAt']) &&
                        isValidTimestamp(incoming().createdAt) &&
                        isValidTimestamp(incoming().updatedAt);
 
@@ -179,36 +251,45 @@ service cloud.firestore {
                        isValidProject(incoming()) &&
                        incoming().ownerId == existing().ownerId &&
                        incoming().createdAt == existing().createdAt &&
-                       incoming().inviteCode == existing().inviteCode &&
                        isValidTimestamp(incoming().updatedAt) && (
-                         // Action 1: OWNER or ADMIN updates project settings, sprint deadline, GitHub repo, or milestone emails
+                         // Action 1: OWNER or ADMIN updates project settings, sprint deadline, GitHub repo, inviteCode, treasury, or milestone emails
                          (
                            (request.auth.uid in existing().roles) &&
                            (existing().roles[request.auth.uid] in ['OWNER', 'ADMIN']) &&
-                           incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'sprintName', 'sprintDeadlineMs', 'githubOwner', 'githubRepo', 'webhookUrl', 'milestoneEmails', 'updatedAt'])
+                           incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'sprintName', 'sprintDeadlineMs', 'githubOwner', 'githubRepo', 'webhookUrl', 'milestoneEmails', 'inviteCode', 'cashReserveInr', 'usdToInrRate', 'updatedAt'])
                          ) ||
-                         // Action 2: OWNER or ADMIN manages RBAC member roles (cannot demote or remove OWNER)
+                         // Action 1b: Trusted EDITOR (e.g. Ops Lead) updates treasury reserve & FX rate
+                         (
+                           incoming().inviteCode == existing().inviteCode &&
+                           (request.auth.uid in existing().roles) &&
+                           (existing().roles[request.auth.uid] in ['OWNER', 'ADMIN', 'EDITOR']) &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['cashReserveInr', 'usdToInrRate', 'updatedAt'])
+                         ) ||
+                         // Action 2: OWNER or ADMIN manages RBAC member roles, custom roles, org-chart hierarchy, and default join role (cannot demote or remove OWNER)
                          (
                            (request.auth.uid in existing().roles) &&
                            (existing().roles[request.auth.uid] in ['OWNER', 'ADMIN']) &&
+                           incoming().inviteCode == existing().inviteCode &&
                            (existing().ownerId in incoming().memberUids) &&
                            incoming().roles[existing().ownerId] == 'OWNER' &&
-                           incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'roles', 'memberNames', 'updatedAt'])
+                           incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'roles', 'memberNames', 'customRoles', 'memberRoleIds', 'reportsTo', 'defaultJoinRoleId', 'updatedAt'])
                          ) ||
-                         // Action 3: Teammate self-joins using a valid inviteCode (strictly EDITOR role, zero privilege escalation)
+                         // Action 3: Teammate self-joins using a valid inviteCode (strictly EDITOR or VIEWER base tier, zero privilege escalation)
                          (
+                           incoming().inviteCode == existing().inviteCode &&
                            !(request.auth.uid in existing().memberUids) &&
                            (request.auth.uid in incoming().memberUids) &&
                            incoming().memberUids.size() == existing().memberUids.size() + 1 &&
                            incoming().memberUids.hasAll(existing().memberUids) &&
                            incoming().roles.diff(existing().roles).affectedKeys().hasOnly([request.auth.uid]) &&
-                           incoming().roles[request.auth.uid] == 'EDITOR' &&
+                           (incoming().roles[request.auth.uid] in ['EDITOR', 'VIEWER']) &&
                            incoming().memberNames.diff(existing().memberNames).affectedKeys().hasOnly([request.auth.uid]) &&
-                           incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'roles', 'memberNames', 'updatedAt']) &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'roles', 'memberRoleIds', 'memberNames', 'updatedAt']) &&
                            exists(/databases/$(database)/documents/project_invites/$(existing().inviteCode))
                          ) ||
                          // Action 4: Non-owner teammate leaves project
                          (
+                           incoming().inviteCode == existing().inviteCode &&
                            (request.auth.uid in existing().memberUids) &&
                            request.auth.uid != existing().ownerId &&
                            !(request.auth.uid in incoming().memberUids) &&
@@ -216,7 +297,23 @@ service cloud.firestore {
                            existing().memberUids.hasAll(incoming().memberUids) &&
                            existing().roles.diff(incoming().roles).affectedKeys().hasOnly([request.auth.uid]) &&
                            existing().memberNames.diff(incoming().memberNames).affectedKeys().hasOnly([request.auth.uid]) &&
-                           incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'roles', 'memberNames', 'updatedAt'])
+                           incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'roles', 'memberRoleIds', 'reportsTo', 'activeFocusSessions', 'memberNames', 'updatedAt'])
+                         ) ||
+                         // Action 5: Active member updates their own Body-Doubling Focus Presence or increments Shipped Momentum
+                         (
+                           incoming().inviteCode == existing().inviteCode &&
+                           (request.auth.uid in existing().memberUids) &&
+                           (request.auth.uid in existing().roles) &&
+                           (existing().roles[request.auth.uid] in ['OWNER', 'ADMIN', 'EDITOR']) &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['activeFocusSessions', 'shippedMomentumCount', 'updatedAt']) &&
+                           (
+                             !('activeFocusSessions' in incoming().diff(existing()).affectedKeys()) ||
+                             incoming().activeFocusSessions.diff(existing().get('activeFocusSessions', {})).affectedKeys().hasOnly([request.auth.uid])
+                           ) &&
+                           (
+                             !('shippedMomentumCount' in incoming().diff(existing()).affectedKeys()) ||
+                             incoming().shippedMomentumCount >= existing().get('shippedMomentumCount', 0)
+                           )
                          )
                        );
 
@@ -234,7 +331,7 @@ service cloud.firestore {
                          incoming().creatorId == request.auth.uid &&
                          request.auth.uid in incoming().memberUids &&
                          incoming().keys().hasAll(['projectId', 'creatorId', 'title', 'description', 'status', 'priority', 'assigneeUid', 'assigneeName', 'dueDateMs', 'estimateMinutes', 'milestone', 'focused', 'substeps', 'completedSubsteps', 'githubIssueNumber', 'memberUids', 'createdAt', 'updatedAt']) &&
-                         incoming().keys().hasOnly(['projectId', 'creatorId', 'title', 'description', 'status', 'priority', 'assigneeUid', 'assigneeName', 'dueDateMs', 'estimateMinutes', 'milestone', 'focused', 'substeps', 'completedSubsteps', 'githubIssueNumber', 'memberUids', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['projectId', 'creatorId', 'title', 'description', 'status', 'priority', 'energyLevel', 'ifStuckPlan', 'assigneeUid', 'assigneeName', 'dueDateMs', 'estimateMinutes', 'milestone', 'focused', 'substeps', 'completedSubsteps', 'githubIssueNumber', 'memberUids', 'createdAt', 'updatedAt']) &&
                          isValidTimestamp(incoming().createdAt) &&
                          isValidTimestamp(incoming().updatedAt) &&
                          isProjectRole(projectId, ['OWNER', 'ADMIN', 'EDITOR']);
@@ -250,12 +347,12 @@ service cloud.firestore {
                            // Tier 1: OWNER / ADMIN full task update + membership sync
                            (
                              isProjectRole(projectId, ['OWNER', 'ADMIN']) &&
-                             incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'status', 'priority', 'assigneeUid', 'assigneeName', 'dueDateMs', 'estimateMinutes', 'milestone', 'focused', 'substeps', 'completedSubsteps', 'githubIssueNumber', 'memberUids', 'updatedAt'])
+                             incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'status', 'priority', 'energyLevel', 'ifStuckPlan', 'assigneeUid', 'assigneeName', 'dueDateMs', 'estimateMinutes', 'milestone', 'focused', 'substeps', 'completedSubsteps', 'githubIssueNumber', 'memberUids', 'updatedAt'])
                            ) ||
                            // Tier 2: EDITOR task workflow & focus updates (cannot alter memberUids)
                            (
                              isProjectRole(projectId, ['EDITOR']) &&
-                             incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'status', 'priority', 'assigneeUid', 'assigneeName', 'dueDateMs', 'estimateMinutes', 'milestone', 'focused', 'substeps', 'completedSubsteps', 'updatedAt'])
+                             incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'status', 'priority', 'energyLevel', 'ifStuckPlan', 'assigneeUid', 'assigneeName', 'dueDateMs', 'estimateMinutes', 'milestone', 'focused', 'substeps', 'completedSubsteps', 'updatedAt'])
                            )
                          );
 
@@ -263,7 +360,8 @@ service cloud.firestore {
                          isValidId(projectId) &&
                          isValidId(taskId) && (
                            isProjectRole(projectId, ['OWNER', 'ADMIN']) ||
-                           (existing().creatorId == request.auth.uid && isProjectRole(projectId, ['EDITOR']))
+                           (existing().creatorId == request.auth.uid && isProjectRole(projectId, ['EDITOR'])) ||
+                           isProjectRole(projectId, ['EDITOR'])
                          );
       }
 
@@ -305,6 +403,131 @@ service cloud.firestore {
         allow delete: if isSignedIn() &&
                          isValidId(projectId) &&
                          isValidId(fileId) && (
+                           isProjectRole(projectId, ['OWNER', 'ADMIN']) ||
+                           (existing().creatorId == request.auth.uid && isProjectRole(projectId, ['EDITOR']))
+                         );
+      }
+
+      // --- 6. Bootstrapped Startup Ledger, Runway & Cloud Credits ---
+      match /ledger/{entryId} {
+        allow get: if isSignedIn() && isValidId(projectId) && isValidId(entryId) && request.auth.uid in existing().memberUids;
+        allow list: if isSignedIn() && request.auth.uid in existing().memberUids;
+
+        allow create: if isSignedIn() &&
+                         isValidId(projectId) &&
+                         isValidId(entryId) &&
+                         isValidLedgerEntry(incoming(), projectId) &&
+                         incoming().creatorId == request.auth.uid &&
+                         request.auth.uid in incoming().memberUids &&
+                         incoming().keys().hasAll(['projectId', 'creatorId', 'title', 'category', 'amount', 'currency', 'recurringMonthly', 'creditRemaining', 'expiryDateMs', 'tdsApplicable', 'tdsRatePercent', 'gstIncluded', 'msmeVendor', 'vendorInvoiceMs', 'paid', 'notes', 'memberUids', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['projectId', 'creatorId', 'title', 'category', 'amount', 'currency', 'recurringMonthly', 'creditRemaining', 'expiryDateMs', 'tdsApplicable', 'tdsRatePercent', 'gstIncluded', 'msmeVendor', 'vendorInvoiceMs', 'paid', 'notes', 'memberUids', 'createdAt', 'updatedAt']) &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         isProjectRole(projectId, ['OWNER', 'ADMIN', 'EDITOR']);
+
+        allow update: if isSignedIn() &&
+                         isValidId(projectId) &&
+                         isValidId(entryId) &&
+                         isValidLedgerEntry(incoming(), projectId) &&
+                         incoming().projectId == existing().projectId &&
+                         incoming().creatorId == existing().creatorId &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidTimestamp(incoming().updatedAt) && (
+                           (
+                             isProjectRole(projectId, ['OWNER', 'ADMIN']) &&
+                             incoming().diff(existing()).affectedKeys().hasOnly(['title', 'category', 'amount', 'currency', 'recurringMonthly', 'creditRemaining', 'expiryDateMs', 'tdsApplicable', 'tdsRatePercent', 'gstIncluded', 'msmeVendor', 'vendorInvoiceMs', 'paid', 'notes', 'memberUids', 'updatedAt'])
+                           ) ||
+                           (
+                             isProjectRole(projectId, ['EDITOR']) &&
+                             incoming().diff(existing()).affectedKeys().hasOnly(['title', 'category', 'amount', 'currency', 'recurringMonthly', 'creditRemaining', 'expiryDateMs', 'tdsApplicable', 'tdsRatePercent', 'gstIncluded', 'msmeVendor', 'vendorInvoiceMs', 'paid', 'notes', 'updatedAt'])
+                           )
+                         );
+
+        allow delete: if isSignedIn() &&
+                         isValidId(projectId) &&
+                         isValidId(entryId) &&
+                         isProjectRole(projectId, ['OWNER', 'ADMIN', 'EDITOR']);
+      }
+
+      // --- 7. India Statutory & AI Governance Compliance Vault ---
+      match /compliance/{itemId} {
+        allow get: if isSignedIn() && isValidId(projectId) && isValidId(itemId) && request.auth.uid in existing().memberUids;
+        allow list: if isSignedIn() && request.auth.uid in existing().memberUids;
+
+        allow create: if isSignedIn() &&
+                         isValidId(projectId) &&
+                         isValidId(itemId) &&
+                         isValidComplianceItem(incoming(), projectId) &&
+                         incoming().creatorId == request.auth.uid &&
+                         request.auth.uid in incoming().memberUids &&
+                         incoming().keys().hasAll(['projectId', 'creatorId', 'title', 'pillar', 'status', 'mandatoryStage', 'dueDateMs', 'assigneeUid', 'assigneeName', 'evidenceUrl', 'notes', 'memberUids', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['projectId', 'creatorId', 'title', 'pillar', 'status', 'mandatoryStage', 'dueDateMs', 'assigneeUid', 'assigneeName', 'evidenceUrl', 'notes', 'memberUids', 'createdAt', 'updatedAt']) &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         isProjectRole(projectId, ['OWNER', 'ADMIN', 'EDITOR']);
+
+        allow update: if isSignedIn() &&
+                         isValidId(projectId) &&
+                         isValidId(itemId) &&
+                         isValidComplianceItem(incoming(), projectId) &&
+                         incoming().projectId == existing().projectId &&
+                         incoming().creatorId == existing().creatorId &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidTimestamp(incoming().updatedAt) && (
+                           (
+                             isProjectRole(projectId, ['OWNER', 'ADMIN']) &&
+                             incoming().diff(existing()).affectedKeys().hasOnly(['title', 'pillar', 'status', 'mandatoryStage', 'dueDateMs', 'assigneeUid', 'assigneeName', 'evidenceUrl', 'notes', 'memberUids', 'updatedAt'])
+                           ) ||
+                           (
+                             isProjectRole(projectId, ['EDITOR']) &&
+                             incoming().diff(existing()).affectedKeys().hasOnly(['title', 'pillar', 'status', 'mandatoryStage', 'dueDateMs', 'assigneeUid', 'assigneeName', 'evidenceUrl', 'notes', 'updatedAt'])
+                           )
+                         );
+
+        allow delete: if isSignedIn() &&
+                         isValidId(projectId) &&
+                         isValidId(itemId) &&
+                         isProjectRole(projectId, ['OWNER', 'ADMIN', 'EDITOR']);
+      }
+
+      // --- 8. Neurodivergent Working-Memory Brain-Dump Inbox ---
+      match /brain_dumps/{dumpId} {
+        allow get: if isSignedIn() && isValidId(projectId) && isValidId(dumpId) && request.auth.uid in existing().memberUids;
+        allow list: if isSignedIn() && request.auth.uid in existing().memberUids;
+
+        allow create: if isSignedIn() &&
+                         isValidId(projectId) &&
+                         isValidId(dumpId) &&
+                         isValidBrainDump(incoming(), projectId) &&
+                         incoming().creatorId == request.auth.uid &&
+                         request.auth.uid in incoming().memberUids &&
+                         incoming().keys().hasAll(['projectId', 'creatorId', 'creatorName', 'text', 'triaged', 'triagedTo', 'memberUids', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['projectId', 'creatorId', 'creatorName', 'text', 'triaged', 'triagedTo', 'memberUids', 'createdAt', 'updatedAt']) &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         isProjectRole(projectId, ['OWNER', 'ADMIN', 'EDITOR']);
+
+        allow update: if isSignedIn() &&
+                         isValidId(projectId) &&
+                         isValidId(dumpId) &&
+                         isValidBrainDump(incoming(), projectId) &&
+                         incoming().projectId == existing().projectId &&
+                         incoming().creatorId == existing().creatorId &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidTimestamp(incoming().updatedAt) && (
+                           (
+                             isProjectRole(projectId, ['OWNER', 'ADMIN']) &&
+                             incoming().diff(existing()).affectedKeys().hasOnly(['text', 'triaged', 'triagedTo', 'memberUids', 'updatedAt'])
+                           ) ||
+                           (
+                             isProjectRole(projectId, ['EDITOR']) &&
+                             incoming().diff(existing()).affectedKeys().hasOnly(['text', 'triaged', 'triagedTo', 'updatedAt'])
+                           )
+                         );
+
+        allow delete: if isSignedIn() &&
+                         isValidId(projectId) &&
+                         isValidId(dumpId) && (
                            isProjectRole(projectId, ['OWNER', 'ADMIN']) ||
                            (existing().creatorId == request.auth.uid && isProjectRole(projectId, ['EDITOR']))
                          );

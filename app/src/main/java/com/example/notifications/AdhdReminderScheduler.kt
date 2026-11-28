@@ -39,7 +39,7 @@ object AdhdReminderScheduler {
                 "Project Milestones",
                 NotificationManager.IMPORTANCE_DEFAULT
             ).apply {
-                description = "Notifications when Buildathon milestones are reached"
+                description = "Notifications when Atisa milestones are shipped"
             }
             manager.createNotificationChannel(focusChannel)
             manager.createNotificationChannel(milestoneChannel)

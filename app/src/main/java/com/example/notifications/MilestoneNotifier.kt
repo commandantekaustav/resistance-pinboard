@@ -56,9 +56,9 @@ object MilestoneNotifier {
         } else {
             ""
         }
-        val subject = "[ClearSprint] Milestone Reached: $milestoneTitle (${project.sprintName} - $pct%)"
+        val subject = "[Atisa] Milestone Shipped: $milestoneTitle (${project.sprintName} - $pct%)"
         val body = buildString {
-            appendLine("Team Milestone Update — ${project.name}")
+            appendLine("Atisa Milestone Update — ${project.name}")
             appendLine("----------------------------------------")
             appendLine("Milestone Completed: $milestoneTitle")
             appendLine("Completed By: $completedByName")
@@ -66,7 +66,7 @@ object MilestoneNotifier {
             appendLine("Sprint Deadline: $deadlineStr")
             if (repoLine.isNotEmpty()) append(repoLine)
             appendLine()
-            appendLine("Sent via ClearSprint (Zero-Cost Buildathon Workspace)")
+            appendLine("Dispatched via Atisa OS")
         }
         return MilestoneEmailDraft(
             projectName = project.name,
