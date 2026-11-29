@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://commandantekaustav.github.io/resistance-pinboard/sitemap.xml
