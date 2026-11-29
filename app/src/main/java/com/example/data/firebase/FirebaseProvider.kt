@@ -13,8 +13,14 @@ object FirebaseProvider {
     private var configured = false
 
     fun getFirestore(context: Context): FirebaseFirestore {
-        val databaseId = context.applicationContext.getString(R.string.firestore_database_id)
-        val db = FirebaseFirestore.getInstance(databaseId)
+        val databaseId = runCatching {
+            context.applicationContext.getString(R.string.firestore_database_id).trim()
+        }.getOrDefault("(default)")
+        val db = if (databaseId.isBlank() || databaseId == "(default)") {
+            FirebaseFirestore.getInstance()
+        } else {
+            FirebaseFirestore.getInstance(databaseId)
+        }
         if (!configured) {
             synchronized(this) {
                 if (!configured) {
@@ -28,7 +34,6 @@ object FirebaseProvider {
                             .build()
                         db.firestoreSettings = settings
                     } catch (e: IllegalStateException) {
-                        // Settings already applied on this Firestore instance
                         Log.d(TAG, "Firestore settings already initialized: ${e.message}")
                     }
                     configured = true

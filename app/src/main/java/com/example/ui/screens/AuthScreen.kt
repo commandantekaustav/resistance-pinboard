@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -15,14 +16,21 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -36,10 +44,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import com.example.R
 import com.example.data.firebase.attemptAutoSignIn
+import com.example.data.firebase.onEmailSignInOrRegisterClicked
 import com.example.data.firebase.onGoogleSignInClicked
 import com.example.ui.theme.AtisaHairlineCard
 import com.example.ui.theme.asTabularMono
@@ -55,6 +66,12 @@ fun AuthScreen(
     var isLoading by remember { mutableStateOf(false) }
     var checkingAutoSignIn by remember { mutableStateOf(true) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+
+    var showEmailForm by remember { mutableStateOf(false) }
+    var isCreateAccount by remember { mutableStateOf(false) }
+    var emailInput by remember { mutableStateOf("") }
+    var passwordInput by remember { mutableStateOf("") }
+    var nameInput by remember { mutableStateOf("") }
 
     LaunchedEffect(Unit) {
         attemptAutoSignIn(
@@ -76,16 +93,16 @@ fun AuthScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
             .safeDrawingPadding()
-            .padding(horizontal = 24.dp, vertical = 28.dp),
+            .padding(horizontal = 24.dp, vertical = 20.dp),
         contentAlignment = Alignment.Center
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 420.dp),
-            verticalArrangement = Arrangement.spacedBy(22.dp)
+                .widthIn(max = 420.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
-            // Precision Architectural Brand Header
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -118,7 +135,7 @@ fun AuthScreen(
                 }
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
                     text = stringResource(R.string.auth_tagline),
                     style = MaterialTheme.typography.titleLarge,
@@ -134,7 +151,7 @@ fun AuthScreen(
             AtisaHairlineCard(modifier = Modifier.fillMaxWidth()) {
                 Column(
                     modifier = Modifier.padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     PrecisionPillarRow(
                         index = "01",
@@ -186,6 +203,7 @@ fun AuthScreen(
                         onAuthError = { msg ->
                             isLoading = false
                             errorMessage = msg
+                            showEmailForm = true
                         },
                         scope = scope,
                         onAuthCancelled = {
@@ -220,6 +238,97 @@ fun AuthScreen(
                         text = stringResource(R.string.sign_in_with_google),
                         style = MaterialTheme.typography.labelLarge
                     )
+                }
+            }
+
+            // Progressive disclosure Email & Password Sign-In / Registration
+            TextButton(
+                onClick = { showEmailForm = !showEmailForm },
+                modifier = Modifier.align(Alignment.CenterHorizontally).testTag("toggle_email_auth_button")
+            ) {
+                Text(
+                    text = if (showEmailForm) "Hide Email Sign-In" else "Or sign in with Email & Password",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            AnimatedVisibility(visible = showEmailForm) {
+                AtisaHairlineCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(
+                                selected = !isCreateAccount,
+                                onClick = { isCreateAccount = false },
+                                label = { Text("Sign In") }
+                            )
+                            FilterChip(
+                                selected = isCreateAccount,
+                                onClick = { isCreateAccount = true },
+                                label = { Text("Create Account") }
+                            )
+                        }
+
+                        if (isCreateAccount) {
+                            OutlinedTextField(
+                                value = nameInput,
+                                onValueChange = { nameInput = it.take(60) },
+                                label = { Text("Your Name") },
+                                placeholder = { Text("Kaustav") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+
+                        OutlinedTextField(
+                            value = emailInput,
+                            onValueChange = { emailInput = it.take(120) },
+                            label = { Text("Email") },
+                            placeholder = { Text("founder@atisa.ai") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                            modifier = Modifier.fillMaxWidth().testTag("email_auth_input")
+                        )
+
+                        OutlinedTextField(
+                            value = passwordInput,
+                            onValueChange = { passwordInput = it.take(64) },
+                            label = { Text("Password (6+ chars)") },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                            modifier = Modifier.fillMaxWidth().testTag("password_auth_input")
+                        )
+
+                        OutlinedButton(
+                            onClick = {
+                                errorMessage = null
+                                isLoading = true
+                                onEmailSignInOrRegisterClicked(
+                                    emailRaw = emailInput,
+                                    passwordRaw = passwordInput,
+                                    displayNameRaw = nameInput,
+                                    isCreateAccount = isCreateAccount,
+                                    onAuthSuccess = {
+                                        isLoading = false
+                                        onAuthSuccess()
+                                    },
+                                    onAuthError = { msg ->
+                                        isLoading = false
+                                        errorMessage = msg
+                                    },
+                                    scope = scope
+                                )
+                            },
+                            enabled = !isLoading && emailInput.isNotBlank() && passwordInput.length >= 6,
+                            modifier = Modifier.fillMaxWidth().testTag("submit_email_auth_button")
+                        ) {
+                            Text(if (isCreateAccount) "Create Atisa Account" else "Sign In with Email")
+                        }
+                    }
                 }
             }
         }
