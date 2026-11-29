@@ -5,6 +5,7 @@
 - **Product Website (English)**: https://commandantekaustav.github.io/resistance-pinboard/
 - **বাংলা সংস্করণ (Bengali Website)**: https://commandantekaustav.github.io/resistance-pinboard/bn/
 - **Download Latest Android APK (`v1.0.0`)**: https://github.com/commandantekaustav/resistance-pinboard/releases/tag/atisa-v1.0.0
+  - **Direct APK**: https://github.com/commandantekaustav/resistance-pinboard/releases/download/atisa-v1.0.0/atisa-os-debug.apk (`sha256:fc0b5efe6f4a872d8a566adbaf5e9a29b6b4e2ffdee232c2abf260ab4b83c4b5`)
 - **Full Origin Story (English + বাংলা)**: [STORY.md](./STORY.md)
 
 ---
@@ -31,10 +32,15 @@ Early bootstrapped Indian AI teams juggle four conflicting worlds at once: shipp
 
 ## Step-by-Step Tutorial
 
-### Step 1: Install the Android App
+### Step 1: Install the Android App & Sign In
 1. Download `atisa-os-debug.apk` from the [GitHub Releases page](https://github.com/commandantekaustav/resistance-pinboard/releases/tag/atisa-v1.0.0) on your Android device (Android 7.0+ / API 24+).
-2. Open the APK and allow installation from your browser/file manager if prompted.
-3. Launch **Atisa** and tap **Continue with Google** to sign in with your Firebase-backed Google account.
+2. Open the APK and allow installation from your browser or file manager if prompted.
+3. Launch **Atisa** and sign in using either method on the authentication screen:
+   - **Continue with Google (3-Tier Cascade)**: Tapping **Continue with Google** automatically runs a 3-tier authentication cascade in [`AuthManager.kt`](./app/src/main/java/com/example/data/firebase/AuthManager.kt):
+     1. *Tier 1*: Android Credential Manager `GetSignInWithGoogleOption`
+     2. *Tier 2*: Android Credential Manager `GetGoogleIdOption(filterByAuthorizedAccounts = false)`
+     3. *Tier 3*: Firebase Browser OAuth (`startActivityForSignInWithProvider` with `google.com`), which succeeds even on Xiaomi/MIUI, OnePlus/ColorOS, Huawei, or emulators where Play Services Credential Manager has no pre-added Google account.
+   - **Use Email & Password instead**: Tap **Use Email & Password instead** below the Google button to expand the direct email card. Enter your display name (optional), work email, and a password (`>= 6` characters). Existing accounts are signed in immediately; new emails are automatically registered and signed in.
 
 ### Step 2: Create a Workspace or Join a Team
 - **Founders**: Tap **Create Atisa Workspace**, name your product stream (e.g., `Atisa Core Platform`), set your sprint window, and optionally link a GitHub `owner/repo` and milestone email recipients.
@@ -63,14 +69,71 @@ Early bootstrapped Indian AI teams juggle four conflicting worlds at once: shipp
 
 ---
 
+## Engineering DevLog
+
+A chronological record of the engineering problems, root-cause diagnostics, architectural decisions, and verification runs behind **Atisa OS**.
+
+### Entry 01 — Self-Healing Invite Codes & Dual Hierarchy (`Rank 1–100` + Org-Chart)
+- **Problem**: Teammates entering a valid 6-character project invite code received `"Invalid invite code"`. Furthermore, the original role system only had three flat strings (`Owner`, `Editor`, `Viewer`) with no custom startup titles, numeric authority ranks, or reporting lines.
+- **Root Cause**:
+  1. `createProject()` wrote the `/projects/{projectId}` document first and `/project_invites/{inviteCode}` in a separate non-atomic call. Legacy projects created before the invite collection existed — or projects where the second write failed — had an `inviteCode` field on the project document but no lookup entry in `/project_invites`.
+  2. Lookups did not normalize ambiguous characters (`0` vs `O`, `1` vs `I`) or handle idempotent re-joins when a user was already a member.
+- **Fix & Architecture** ([`ProjectRepository.kt`](./app/src/main/java/com/example/data/firebase/ProjectRepository.kt), [`Models.kt`](./app/src/main/java/com/example/data/model/Models.kt), [`firestore.rules`](./firestore.rules)):
+  - Created `ensureProjectInviteSynced(project)` so whenever a workspace member loads a project, the client automatically upserts `/project_invites/{normalizedCode}` in the background.
+  - Added `inviteCodeCandidates(rawInput)` to expand `0/O` and `1/I` permutations and added a fallback query against `projects.whereEqualTo("inviteCode", candidate)`.
+  - Designed a dual hierarchy system: **Custom Roles** with numeric `Rank 1–100` (`Owner = 100`, default `Admin = 80`, `Editor = 50`, `Viewer = 20`), granular permission flags (`canManageMembers`, `canManageRoles`, `canEditHierarchy`, `canDeleteAnyTask`, `canManageProjectSettings`, `canManageOps`), rank-gated modification checks (`actorRank > targetRank`), and a cycle-safe **Org-Chart** (`reportsTo: Map<String, String>`) validated by `ProjectHierarchy.wouldCreateCycle()`.
+
+### Entry 02 — Re-Architecting into Atisa OS (Neurodivergent Execution Engine)
+- **Problem**: Standard agile boards present a 40-row backlog wall, red overdue badges, and brittle daily streaks that trigger task-initiation paralysis and working-memory overload in ADHD, autistic, and dyslexic engineers.
+- **Fix & Architecture** ([`FocusDashboardScreen.kt`](./app/src/main/java/com/example/ui/screens/FocusDashboardScreen.kt), [`TasksScreen.kt`](./app/src/main/java/com/example/ui/screens/TasksScreen.kt), [`ClearSprintViewModel.kt`](./app/src/main/java/com/example/viewmodel/ClearSprintViewModel.kt)):
+  - **2-Minute Micro-Start Ignition**: Added `startTwoMinuteIgnition()` — a 120-second countdown mode on the Focus card that hides the full checklist and displays only `nextMicroStep` to overcome initiation friction, then transitions into a full focus block.
+  - **Spoon / Energy State Routing**: Added `EnergyLevel` (`QUICK_WIN` `<=10m`, `FLOW` `25–45m`, `DEEP_WORK` `60m+`) so builders filter work by their current cognitive capacity rather than an arbitrary priority label.
+  - **Gollwitzer Implementation Intentions**: Added `ifStuckPlan` (`"If blocked -> ping @kaustav or ship stub"`) rendered directly inside active focus blocks.
+  - **3-Second Working-Memory Parking Lot**: Added `/projects/{id}/brain_dumps` and `QuickBrainDumpBar` on the Focus tab so intrusive mid-sprint thoughts are parked with zero required fields and triaged later into `Quick <=10m`, `Flow Task`, or `Compliance`.
+  - **Body-Doubling Presence & Non-Punitive Momentum**: Added self-scoped `activeFocusSessions` on the project document (with a 2-hour TTL filter in `ProjectHierarchy.activeFocusSessions()` to clear stale sessions) and a cumulative, non-resetting `shippedMomentumCount`.
+
+### Entry 03 — Bootstrapped Indian AI Startup Ops (`₹` Lakh/Crore Runway, Cloud Credits & 12-Item Statutory Pack)
+- **Problem**: An early-stage bootstrapped Indian AI startup incurs costs in two currencies (`$` USD for OpenAI/Anthropic APIs and GPU nodes; `₹` INR for bank reserves, stipends, and CA retainers) while navigating Indian tax and AI data laws.
+- **Fix & Architecture** ([`StartupOpsEngine.kt`](./app/src/main/java/com/example/domain/StartupOpsEngine.kt), [`OpsVaultScreen.kt`](./app/src/main/java/com/example/ui/screens/OpsVaultScreen.kt), [`StartupOpsEngineTest.kt`](./app/src/test/java/com/example/StartupOpsEngineTest.kt)):
+  - Built a dual-currency runway engine formatting reserves in Indian Lakh/Crore notation (`₹4.80L`, `₹1.25Cr`) with tabular monospace numerals (`fontFeatureSettings = "tnum"`), computing monthly net burn, AI Compute burn share (`LLM_API` + `GPU_COMPUTE`), and effective runway extended by active cloud credits.
+  - Built statutory guards for **Sec 194J (10%) / Sec 194C (1–2%) TDS** withholding and **Income Tax Act Sec 43B(h)** (flagging Udyam-registered MSME vendor invoices approaching the 45-day payment deadline).
+  - Created a 1-tap seedable **12-Item India AI Compliance Pack** across four pillars: **DPDP Act 2023 & AI Governance** (PII prompt scrubbing, Sec 6 consent notice, Grievance Officer & 72h CERT-In playbook, open-weight model license audit), **MCA & ROC** (`INC-20A`, `ADT-1`, `DIR-3 KYC`, `AOC-4`/`MGT-7`), **DPIIT Startup India** (recognition & `Sec 80-IAC`, founder/contractor IP assignment & NDA vault), and **GST/LUT & TDS** (`SAC 998433` zero-rated AI export LUT, `GSTR-1`/`GSTR-3B` & `Form 26Q` reconciliation).
+
+### Entry 04 — Cultural Grounding, Zero-Slop Storytelling & Bilingual (`EN` + `বাংলা`) 3D WebGL Site (`b589bf2`)
+- **Problem**: Most startup landing pages and READMEs rely on generic LLM buzzwords and decorative gradient noise, while omitting the cultural history behind the product's name.
+- **Fix & Architecture** ([`SKILL.md`](./.agents/skills/seo-zero-slop-storytelling/SKILL.md), [`STORY.md`](./STORY.md), [`docs/index.html`](./docs/index.html), [`docs/bn/index.html`](./docs/bn/index.html), [`docs/assets/atisa-3d.js`](./docs/assets/atisa-3d.js)):
+  - Authored the workspace skill `seo-zero-slop-storytelling` enforcing a hard banlist against 25+ AI clichés, a 5-beat concrete narrative spine, `SoftwareApplication` + `FAQPage` JSON-LD, and idiomatic Bengali (`চলিত ভাষা`) standards.
+  - Wrote the bilingual origin story in [`STORY.md`](./STORY.md) connecting **Atiśa Dīpaṃkara Śrījñāna** of Bikrampur, Bengal to calm engineering execution.
+  - Built and deployed the Three.js 3D architectural lamp & orbital horizon product website in both English (`/`) and Bengali (`/bn/`) with `prefers-reduced-motion` accessibility and reciprocal `hreflang` tags (`en`, `bn-IN`, `x-default`).
+
+### Entry 05 — Fixing Google Sign-In (`DEVELOPER_ERROR`) & Provisioning Live Cloud Firestore in `asia-south1` (`647beaa`)
+- **Problem**: Tapping **Continue with Google** on physical Android devices failed to authenticate.
+- **Root Cause**:
+  1. Firebase project `resistance-pinboard-4d765` only had certificate `5d4fd1e2cebf4a4c156aee602b7e4c093ff9b9e3` registered, whereas the distributed APK is signed by `./debug.keystore` (`SHA-1: 98:5F:CD:25:93:4A:E8:AD:38:15:08:AD:AD:C1:85:D0:63:07:4C:E5`). Google Play Services rejected the Credential Manager token exchange with `DEVELOPER_ERROR`.
+  2. [`firebase_fallback.xml`](./app/src/main/res/values/firebase_fallback.xml) contained the placeholder `://googleusercontent.com` instead of the Web OAuth client ID.
+  3. [`AuthManager.kt`](./app/src/main/java/com/example/data/firebase/AuthManager.kt) used `context as? Activity` (which can fail when wrapped in a `ContextWrapper`) and had no fallback when Play Services `GetSignInWithGoogleOption` was unavailable.
+  4. Project `resistance-pinboard-4d765` did not yet have its `(default)` Cloud Firestore database provisioned, while [`firebase_applet_config.xml`](./app/src/main/res/values/firebase_applet_config.xml) still referenced an old AI Studio database ID.
+- **Fix & Architecture** ([`AuthManager.kt`](./app/src/main/java/com/example/data/firebase/AuthManager.kt), [`AuthScreen.kt`](./app/src/main/java/com/example/ui/screens/AuthScreen.kt), [`FirebaseProvider.kt`](./app/src/main/java/com/example/data/firebase/FirebaseProvider.kt), [`app/google-services.json`](./app/google-services.json)):
+  - Registered the APK's `SHA-1` (`985fcd25934ae8ad381508adadc185d063074ce5`) and `SHA-256` (`03e6d4684e1aade25d71c011f9f61c7370cc53c81b56075996201ce4f2ad3660`) in Firebase project `resistance-pinboard-4d765`, minting Android OAuth 2.0 client `579454920935-vbe6e3s08lcp4303t72542gcfccjttc7.apps.googleusercontent.com` alongside Web OAuth 2.0 client `579454920935-cgm2gd9abn6mgo2qj245lv5gs5bhnk5t.apps.googleusercontent.com`.
+  - Upgraded [`AuthManager.kt`](./app/src/main/java/com/example/data/firebase/AuthManager.kt) with `Context.findActivity()`, `resolveWebClientId()`, the **3-tier Google Sign-In cascade** (`GetSignInWithGoogleOption` -> `GetGoogleIdOption` -> `Firebase.auth.startActivityForSignInWithProvider`), and `onEmailSignInOrRegisterClicked()` for direct Email & Password authentication.
+  - Enabled `firestore.googleapis.com` and `firebaserules.googleapis.com`, provisioned the live `(default)` Cloud Firestore Native database in `asia-south1` (Mumbai), deployed [`firestore.rules`](./firestore.rules) live (`ruleset: 88ec536a-585c-48d7-a20e-604a60c39d6e`), eliminated all Kotlin deprecation warnings, rebuilt the APK (`49/49` tasks green), and published it to GitHub Release [`atisa-v1.0.0`](https://github.com/commandantekaustav/resistance-pinboard/releases/tag/atisa-v1.0.0).
+
+---
+
 ## Developer Setup & Verification
 
-### Deploy Firestore Security Rules
-Before inviting teammates to a live Firebase project, deploy the strict RBAC rules in [`firestore.rules`](./firestore.rules):
+### Live Firebase & Cloud Firestore Configuration
+The repository is pre-configured against Firebase project **`resistance-pinboard-4d765`**:
+- **Cloud Firestore Database**: `(default)` Native database provisioned in **`asia-south1` (Mumbai)** (see [`firebase_applet_config.xml`](./app/src/main/res/values/firebase_applet_config.xml) and [`FirebaseProvider.kt`](./app/src/main/java/com/example/data/firebase/FirebaseProvider.kt)).
+- **Registered OAuth 2.0 Clients** ([`app/google-services.json`](./app/google-services.json)):
+  - Android OAuth Client (`com.example`, `debug.keystore` SHA-1 `98:5F:CD:25:93:4A:E8:AD:38:15:08:AD:AD:C1:85:D0:63:07:4C:E5`): `579454920935-vbe6e3s08lcp4303t72542gcfccjttc7.apps.googleusercontent.com`
+  - Web OAuth 2.0 Client (`client_type: 3`): `579454920935-cgm2gd9abn6mgo2qj245lv5gs5bhnk5t.apps.googleusercontent.com`
+- **Deploy Updated Firestore Security Rules**:
+  Whenever you modify [`firestore.rules`](./firestore.rules), deploy them to the `(default)` database:
 
-```bash
-firebase deploy --only firestore:rules
-```
+  ```bash
+  firebase deploy --only firestore:rules
+  ```
 
 ### Run Unit Tests & Build Locally
 Requires **JDK 21**, **Gradle 9.3.1**, and **Android SDK Platform 36.1**:
