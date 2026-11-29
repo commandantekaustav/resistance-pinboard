@@ -4,8 +4,8 @@
 
 - **Product Website (English)**: https://commandantekaustav.github.io/resistance-pinboard/
 - **বাংলা সংস্করণ (Bengali Website)**: https://commandantekaustav.github.io/resistance-pinboard/bn/
-- **Download Latest Android APK (`v1.0.0`)**: https://github.com/commandantekaustav/resistance-pinboard/releases/tag/atisa-v1.0.0
-  - **Direct APK**: https://github.com/commandantekaustav/resistance-pinboard/releases/download/atisa-v1.0.0/atisa-os-debug.apk (`sha256:fc0b5efe6f4a872d8a566adbaf5e9a29b6b4e2ffdee232c2abf260ab4b83c4b5`)
+- **Download Latest Android APK (`v1.1.0`)**: https://github.com/commandantekaustav/resistance-pinboard/releases/tag/atisa-v1.1.0
+  - **Direct APK**: https://github.com/commandantekaustav/resistance-pinboard/releases/download/atisa-v1.1.0/atisa-os-debug.apk (`sha256:7223226f3a9f2f0c3570748c6b439f05f6bf53854c66c304e87a831152772be9`)
 - **Full Origin Story (English + বাংলা)**: [STORY.md](./STORY.md)
 
 ---
@@ -33,7 +33,7 @@ Early bootstrapped Indian AI teams juggle four conflicting worlds at once: shipp
 ## Step-by-Step Tutorial
 
 ### Step 1: Install the Android App & Sign In
-1. Download `atisa-os-debug.apk` from the [GitHub Releases page](https://github.com/commandantekaustav/resistance-pinboard/releases/tag/atisa-v1.0.0) on your Android device (Android 7.0+ / API 24+).
+1. Download `atisa-os-debug.apk` from the [GitHub Releases page](https://github.com/commandantekaustav/resistance-pinboard/releases/tag/atisa-v1.1.0) on your Android device (Android 7.0+ / API 24+).
 2. Open the APK and allow installation from your browser or file manager if prompted.
 3. Launch **Atisa** and sign in using either method on the authentication screen:
    - **Continue with Google (3-Tier Cascade)**: Tapping **Continue with Google** automatically runs a 3-tier authentication cascade in [`AuthManager.kt`](./app/src/main/java/com/example/data/firebase/AuthManager.kt):
@@ -116,7 +116,7 @@ A chronological record of the engineering problems, root-cause diagnostics, arch
 - **Fix & Architecture** ([`AuthManager.kt`](./app/src/main/java/com/example/data/firebase/AuthManager.kt), [`AuthScreen.kt`](./app/src/main/java/com/example/ui/screens/AuthScreen.kt), [`FirebaseProvider.kt`](./app/src/main/java/com/example/data/firebase/FirebaseProvider.kt), [`app/google-services.json`](./app/google-services.json)):
   - Registered the APK's `SHA-1` (`985fcd25934ae8ad381508adadc185d063074ce5`) and `SHA-256` (`03e6d4684e1aade25d71c011f9f61c7370cc53c81b56075996201ce4f2ad3660`) in Firebase project `resistance-pinboard-4d765`, minting Android OAuth 2.0 client `579454920935-vbe6e3s08lcp4303t72542gcfccjttc7.apps.googleusercontent.com` alongside Web OAuth 2.0 client `579454920935-cgm2gd9abn6mgo2qj245lv5gs5bhnk5t.apps.googleusercontent.com`.
   - Upgraded [`AuthManager.kt`](./app/src/main/java/com/example/data/firebase/AuthManager.kt) with `Context.findActivity()`, `resolveWebClientId()`, the **3-tier Google Sign-In cascade** (`GetSignInWithGoogleOption` -> `GetGoogleIdOption` -> `Firebase.auth.startActivityForSignInWithProvider`), and `onEmailSignInOrRegisterClicked()` for direct Email & Password authentication.
-  - Enabled `firestore.googleapis.com` and `firebaserules.googleapis.com`, provisioned the live `(default)` Cloud Firestore Native database in `asia-south1` (Mumbai), deployed [`firestore.rules`](./firestore.rules) live (`ruleset: 88ec536a-585c-48d7-a20e-604a60c39d6e`), eliminated all Kotlin deprecation warnings, rebuilt the APK (`49/49` tasks green), and published it to GitHub Release [`atisa-v1.0.0`](https://github.com/commandantekaustav/resistance-pinboard/releases/tag/atisa-v1.0.0).
+  - Enabled `firestore.googleapis.com` and `firebaserules.googleapis.com`, provisioned the live `(default)` Cloud Firestore Native database in `asia-south1` (Mumbai), deployed [`firestore.rules`](./firestore.rules) live (`ruleset: 88ec536a-585c-48d7-a20e-604a60c39d6e`), eliminated all Kotlin deprecation warnings, bumped the app version to `1.1.0` (`versionCode = 2`), rebuilt the APK (`49/49` tasks green), and published it to GitHub Release [`atisa-v1.1.0`](https://github.com/commandantekaustav/resistance-pinboard/releases/tag/atisa-v1.1.0).
 
 ---
 
