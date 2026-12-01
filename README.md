@@ -1,4 +1,4 @@
-# Atisa OS
+# Atisa BOS
 
 **Calm execution, team hierarchy, INR/USD runway, and India AI compliance — built for early-stage bootstrapped AI startups and neurodivergent builders.**
 
