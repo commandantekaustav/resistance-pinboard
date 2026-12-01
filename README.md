@@ -126,6 +126,17 @@ A chronological record of the engineering problems, root-cause diagnostics, arch
   - **UI/UX & Functionality Fixes** ([`MainActivity.kt`](./app/src/main/java/com/example/MainActivity.kt), [`StartupOpsEngine.kt`](./app/src/main/java/com/example/domain/StartupOpsEngine.kt), [`TeamHubScreen.kt`](./app/src/main/java/com/example/ui/screens/TeamHubScreen.kt), [`SprintForecastCard.kt`](./app/src/main/java/com/example/ui/components/SprintForecastCard.kt)): Enabled light status bar icons (`isAppearanceLightStatusBars = true`), added inline `"Add next microstep…"` inputs (`addSubstep`), made role cards expandable with full permission lists and a member role dialog, fixed `runwayHorizonFraction` to return `0f` at `₹0` reserve/burn, simplified labels (`Quick Note`, `Runway`, `Set cash`), added a dismissible onboarding tip, and fixed rank-tag and chart-caption layout.
   - **Encrypted `devdox` Hub & Zero-Token Sync** ([`docs/devdox/`](./docs/devdox/login.html), [`scripts/doc-sync.mjs`](./scripts/doc-sync.mjs), [`.githooks/post-commit`](./.githooks/post-commit)): Built modular pages (`login.html`, `index.html`, `issues.html`, `telemetry.html`, `logs.html`) decrypted client-side via Web Crypto (`PBKDF2-SHA256` + `AES-256-GCM`) from `docs/devdox/data.enc.json`, synced offline on every commit from `private/devdox-data.json`.
 
+### Entry 07 — Hierarchical Task-Assignment Approval, Zero-Trust Local Backups & Firestore Rules Optimization
+- **Problem**: Multi-team org-charts require distinct rules when assigning tasks down a subtree, across subtrees, or upward to a manager, as well as Owner sign-off for schedule changes and zero-cost/zero-trust offline backups & notifications. Separately, repeated `get()` helper calls in [`firestore.rules`](./firestore.rules) hit Firestore's 1,000-expression evaluation cap under the emulator suite.
+- **Fix & Architecture**:
+  - **Hierarchy Approval Engine** ([`HierarchyApprovalEngine.kt`](./app/src/main/java/com/example/domain/HierarchyApprovalEngine.kt), [`Models.kt`](./app/src/main/java/com/example/data/model/Models.kt)):
+    - **Direct Subtree & Unrestricted Subtree Roots**: `U` can assign directly within `U`'s subtree; any subtree root has unrestricted completion/management authority inside their own subtree, while Workspace Owner/CEO stays unrestricted globally.
+    - **Cross-Subtree Requests (`X` & `W`)**: Routes cross-subtree assignments to the assignee's immediate manager `X` and lowest common ancestor `W`, preserving stakeholder visibility across `[U, V, X, W]`. On any disagreement, **`W` overrides `X`**.
+    - **Upward Assignment**: Routed as a separate `UPWARD_REQUEST` category accepted directly by `V`, granting task-scoped completion/tracking authority to `U` for that task only while leaving `V`'s broader authority normal.
+    - **Priority-Gated Schedule Changes**: Postponement and preponement requests require Workspace Owner approval (`canApproveScheduleChange`).
+  - **Zero-Trust Encrypted Backup & Zero-Cost Notifications** ([`LocalVaultBackupCodec.kt`](./app/src/main/java/com/example/data/backup/LocalVaultBackupCodec.kt), [`StakeholderNotifier.kt`](./app/src/main/java/com/example/notifications/StakeholderNotifier.kt)): Added WhatsApp-style `PBKDF2-SHA256` + `AES-256-GCM` workspace snapshot export/restore and local Android stakeholder notifications (`task_requests` + `notifications` subcollections) without paid backend infrastructure.
+  - **Firestore Rules Optimization** ([`firestore.rules`](./firestore.rules)): Refactored `/projects/{projectId}` (`canUpdateProjectDoc`) and `/tasks/{taskId}` (`canUpdateTaskDoc`) into single-fetch `let`-bound helpers with denormalized `memberAncestors` lookups (`isSubtreeRootIn`), eliminating all `1000 expressions` limit errors and enforcing `task_requests` and `notifications` RBAC.
+
 ---
 
 ## Developer Setup & Verification
@@ -159,8 +170,9 @@ node --test scripts/doc-sync.test.mjs
 
 ### Test Suites Included
 - [`StartupOpsEngineTest.kt`](./app/src/test/java/com/example/StartupOpsEngineTest.kt) — Indian Lakh/Crore formatting, dual-currency runway, 0% empty-state horizon, cloud credit expiry, TDS, MSME 45-day alerts, and 12-item compliance seed coverage.
-- [`ProjectPermissionTest.kt`](./app/src/test/java/com/example/ProjectPermissionTest.kt) — Owner/assignee-only task completion rules (`Project.canCompleteTask`).
+- [`ProjectPermissionTest.kt`](./app/src/test/java/com/example/ProjectPermissionTest.kt) — Owner, assignee, and subtree-root task completion rules (`Project.canCompleteTask`).
+- [`HierarchyApprovalAndBackupTest.kt`](./app/src/test/java/com/example/HierarchyApprovalAndBackupTest.kt) — Direct subtree assignment, cross-subtree `X`/`W` routing & `W`-override resolution, upward delegation scoped authority, Owner schedule gate, and `PBKDF2+AES-256-GCM` local vault backup codec.
 - [`RoleHierarchyAndInviteTest.kt`](./app/src/test/java/com/example/RoleHierarchyAndInviteTest.kt) — Invite code normalization, numeric rank protection, cycle-safe org-chart reporting, `canManageOps`, `EnergyLevel`, and body-doubling TTL.
 - [`SprintForecastEngineTest.kt`](./app/src/test/java/com/example/SprintForecastEngineTest.kt) — Velocity projection and delay risk detection.
-- [`firestore.test.js`](./firestore.test.js) — Firestore emulator RBAC and anti-escalation tests across `/projects`, `/tasks`, `/files`, `/ledger`, `/compliance`, and `/brain_dumps`.
+- [`firestore.test.js`](./firestore.test.js) — Firestore emulator RBAC, anti-escalation, subtree-root, upward-delegation, `task_requests`, and `notifications` security rules tests.
 - [`scripts/doc-sync.test.mjs`](./scripts/doc-sync.test.mjs) — Offline `devdox` data retention and `AES-256-GCM` encryption/decryption round-trip tests.

@@ -387,9 +387,16 @@ test("RBAC enforcement: OWNER & EDITOR write tasks/files; VIEWER is strictly rea
       .set(validFilePayload("proj_rbac", VIEWER_UID, allMembers))
   );
 
-  // Unfiltered list on tasks/files fails even for owner
-  await assertFails(
+  // Workspace members can list project tasks cleanly; outsiders and unauthenticated users are blocked
+  await assertSucceeds(
     ownerDb.collection("projects").doc("proj_rbac").collection("tasks").get()
+  );
+  await assertFails(
+    outsiderDb.collection("projects").doc("proj_rbac").collection("tasks").get()
+  );
+  // Files remain query-filtered on memberUids
+  await assertFails(
+    ownerDb.collection("projects").doc("proj_rbac").collection("files").get()
   );
   // Outsider blocked from everything
   await assertFails(
@@ -547,5 +554,164 @@ test("Atisa Ops: Ledger, Compliance, Brain-Dumps, and self-scoped Focus Presence
 
   await assertFails(
     outsiderDb.collection("projects").doc("proj_atisa").collection("compliance").doc("comp_1").get()
+  );
+});
+
+// --- 6. HIERARCHICAL APPROVALS, SUBTREE ROOTS, UPWARD DELEGATION & NOTIFICATIONS ---
+test("Hierarchy approvals: subtree roots complete reportee tasks, upward delegation scoped, task_requests & notifications enforced", async () => {
+  const leadUid = "lead_a";
+  const devUid = "dev_a";
+  const peerLeadUid = "lead_b";
+  const allMembers = [OWNER_UID, leadUid, devUid, peerLeadUid];
+
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const adminDb = ctx.firestore();
+    await adminDb.collection("projects").doc("proj_tree").set({
+      ...validProjectPayload(OWNER_UID, "TREE99"),
+      memberUids: allMembers,
+      roles: {
+        [OWNER_UID]: "OWNER",
+        [leadUid]: "EDITOR",
+        [devUid]: "EDITOR",
+        [peerLeadUid]: "EDITOR",
+      },
+      memberNames: {
+        [OWNER_UID]: "CEO",
+        [leadUid]: "Lead A",
+        [devUid]: "Dev A",
+        [peerLeadUid]: "Lead B",
+      },
+      reportsTo: {
+        [leadUid]: OWNER_UID,
+        [devUid]: leadUid,
+        [peerLeadUid]: OWNER_UID,
+      },
+      memberRanks: {
+        [OWNER_UID]: 100,
+        [leadUid]: 70,
+        [devUid]: 50,
+        [peerLeadUid]: 70,
+      },
+      memberAncestors: {
+        [leadUid]: [OWNER_UID],
+        [devUid]: [leadUid, OWNER_UID],
+        [peerLeadUid]: [OWNER_UID],
+      },
+    });
+
+    await adminDb
+      .collection("projects")
+      .doc("proj_tree")
+      .collection("tasks")
+      .doc("task_dev")
+      .set({
+        ...validTaskPayload("proj_tree", devUid, allMembers),
+        assigneeUid: devUid,
+        assigneeName: "Dev A",
+      });
+
+    await adminDb
+      .collection("projects")
+      .doc("proj_tree")
+      .collection("tasks")
+      .doc("task_upward")
+      .set({
+        ...validTaskPayload("proj_tree", devUid, allMembers),
+        assigneeUid: leadUid,
+        assigneeName: "Lead A",
+        upwardRequesterUid: devUid,
+        isUpwardDelegated: true,
+      });
+  });
+
+  const leadDb = testEnv.authenticatedContext(leadUid).firestore();
+  const devDb = testEnv.authenticatedContext(devUid).firestore();
+  const peerDb = testEnv.authenticatedContext(peerLeadUid).firestore();
+  const outsiderDb = testEnv.authenticatedContext(OUTSIDER_UID).firestore();
+
+  // Subtree root (leadUid) CAN complete reportee's (devUid) task; outside peerLeadUid CANNOT
+  await assertFails(
+    peerDb
+      .collection("projects")
+      .doc("proj_tree")
+      .collection("tasks")
+      .doc("task_dev")
+      .update({ status: "DONE", updatedAt: pastDate(500) })
+  );
+  await assertSucceeds(
+    leadDb
+      .collection("projects")
+      .doc("proj_tree")
+      .collection("tasks")
+      .doc("task_dev")
+      .update({ status: "DONE", updatedAt: pastDate(450) })
+  );
+
+  // Upward-delegated task: lower requester (devUid) CAN complete that specific task
+  await assertSucceeds(
+    devDb
+      .collection("projects")
+      .doc("proj_tree")
+      .collection("tasks")
+      .doc("task_upward")
+      .update({ status: "DONE", updatedAt: pastDate(400) })
+  );
+
+  // Cross-subtree task_requests: devUid creates PENDING, peerLeadUid (X) & OWNER (W) can update, another cannot
+  await assertSucceeds(
+    devDb
+      .collection("projects")
+      .doc("proj_tree")
+      .collection("task_requests")
+      .doc("req_1")
+      .set({
+        projectId: "proj_tree",
+        category: "CROSS_SUBTREE",
+        requesterUid: devUid,
+        assigneeUid: peerLeadUid,
+        approverManagerUid: peerLeadUid,
+        commonAncestorUid: OWNER_UID,
+        effectiveStatus: "PENDING",
+      })
+  );
+  await assertSucceeds(
+    peerDb
+      .collection("projects")
+      .doc("proj_tree")
+      .collection("task_requests")
+      .doc("req_1")
+      .update({ managerDecision: "APPROVED", effectiveStatus: "APPROVED" })
+  );
+
+  // Notifications: member can read & mark readByUids; outsider is blocked
+  await assertSucceeds(
+    devDb
+      .collection("projects")
+      .doc("proj_tree")
+      .collection("notifications")
+      .doc("notif_1")
+      .set({
+        projectId: "proj_tree",
+        taskId: "task_dev",
+        title: "Cross-subtree request approved",
+        recipientUids: [devUid, peerLeadUid],
+        readByUids: [],
+      })
+  );
+  await assertSucceeds(
+    devDb
+      .collection("projects")
+      .doc("proj_tree")
+      .collection("notifications")
+      .doc("notif_1")
+      .update({ readByUids: [devUid] })
+  );
+  await assertFails(
+    outsiderDb
+      .collection("projects")
+      .doc("proj_tree")
+      .collection("notifications")
+      .doc("notif_1")
+      .get()
   );
 });

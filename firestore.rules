@@ -67,69 +67,111 @@ service cloud.firestore {
              projectData(projectId).roles[request.auth.uid] in ['OWNER', 'ADMIN', 'EDITOR'];
     }
 
-    function memberRank(projectId, uid) {
-      return ('memberRanks' in projectData(projectId)) &&
-             (uid in projectData(projectId).memberRanks)
-        ? projectData(projectId).memberRanks[uid] : 0;
+    function memberRankIn(proj, uid) {
+      return ('memberRanks' in proj) && (uid in proj.memberRanks) ? proj.memberRanks[uid] : 0;
     }
 
-    function hasTaskManagerFlag(projectId) {
-      return ('taskManagerUids' in projectData(projectId)) &&
-             (request.auth.uid in projectData(projectId).taskManagerUids);
+    function memberRank(projectId, uid) {
+      let proj = projectData(projectId);
+      return memberRankIn(proj, uid);
     }
 
     function hasTaskDeleteFlag(projectId) {
-      return ('taskDeleterUids' in projectData(projectId)) &&
-             (request.auth.uid in projectData(projectId).taskDeleterUids);
+      let proj = projectData(projectId);
+      return ('taskDeleterUids' in proj) && (request.auth.uid in proj.taskDeleterUids);
     }
 
-    function isDirectSupervisor(projectId, taskData) {
-      return ('reportsTo' in projectData(projectId)) && (
-        (taskData.creatorId in projectData(projectId).reportsTo &&
-         projectData(projectId).reportsTo[taskData.creatorId] == request.auth.uid) ||
-        (taskData.assigneeUid in projectData(projectId).reportsTo &&
-         projectData(projectId).reportsTo[taskData.assigneeUid] == request.auth.uid)
+    function isDirectSupervisorIn(proj, uid, taskData) {
+      return ('reportsTo' in proj) && (
+        (taskData.creatorId in proj.reportsTo && proj.reportsTo[taskData.creatorId] == uid) ||
+        (taskData.assigneeUid in proj.reportsTo && proj.reportsTo[taskData.assigneeUid] == uid)
       );
     }
 
-    // Owners/Admins are unrestricted. Everyone else may change a task they
-    // created, are assigned to, directly supervise, or (with the custom
-    // canManageAllTasks permission) any task at or below their rank.
-    function canModifyTask(projectId, taskData) {
-      return isProjectAdmin(projectId) || (
-        isProjectEditor(projectId) && (
-          taskData.creatorId == request.auth.uid ||
-          taskData.assigneeUid == request.auth.uid ||
-          isDirectSupervisor(projectId, taskData) ||
-          (hasTaskManagerFlag(projectId) &&
-           memberRank(projectId, request.auth.uid) >= memberRank(projectId, taskData.creatorId) &&
-           memberRank(projectId, request.auth.uid) >= memberRank(projectId, taskData.assigneeUid))
+    function isSubtreeRootIn(proj, uid, targetUid) {
+      return targetUid != '' && (
+        proj.ownerId == uid ||
+        ('memberAncestors' in proj &&
+         targetUid in proj.memberAncestors &&
+         uid in proj.memberAncestors[targetUid])
+      );
+    }
+
+    // Single-fetch task update authorization (keeps expression count well below 1000).
+    function canUpdateTaskDoc(projectId, existingTask, incomingTask) {
+      let proj = projectData(projectId);
+      let uid = request.auth.uid;
+      let isMember = uid in proj.memberUids;
+      let role = (uid in proj.roles) ? proj.roles[uid] : '';
+      let isAdmin = isMember && role in ['OWNER', 'ADMIN'];
+      let isEditor = isMember && role in ['OWNER', 'ADMIN', 'EDITOR'];
+      let hasMgrFlag = ('taskManagerUids' in proj) && (uid in proj.taskManagerUids);
+      let canMod = isAdmin || (
+        isEditor && (
+          existingTask.creatorId == uid ||
+          existingTask.assigneeUid == uid ||
+          isDirectSupervisorIn(proj, uid, existingTask) ||
+          (hasMgrFlag &&
+           memberRankIn(proj, uid) >= memberRankIn(proj, existingTask.creatorId) &&
+           memberRankIn(proj, uid) >= memberRankIn(proj, existingTask.assigneeUid))
         )
       );
-    }
-
-    // Subtree root check via denormalized `memberAncestors` map (O(1), no loops).
-    function isSubtreeRootOf(projectId, targetUid) {
-      return targetUid != '' && (
-        projectData(projectId).ownerId == request.auth.uid ||
-        ('memberAncestors' in projectData(projectId) &&
-         targetUid in projectData(projectId).memberAncestors &&
-         request.auth.uid in projectData(projectId).memberAncestors[targetUid])
+      let statusTouchesDone = incomingTask.status != existingTask.status &&
+                              (incomingTask.status == 'DONE' || existingTask.status == 'DONE');
+      let canComplete = proj.ownerId == uid ||
+                        (existingTask.assigneeUid != '' && (
+                          existingTask.assigneeUid == uid ||
+                          isSubtreeRootIn(proj, uid, existingTask.assigneeUid) ||
+                          (('isUpwardDelegated' in existingTask) && existingTask.isUpwardDelegated == true &&
+                           ('upwardRequesterUid' in existingTask) && existingTask.upwardRequesterUid == uid)
+                        )) ||
+                        (existingTask.assigneeUid == '' && canMod);
+      let diffKeys = incomingTask.diff(existingTask).affectedKeys();
+      return canMod && (!statusTouchesDone || canComplete) && (
+        (isAdmin && diffKeys.hasOnly(['title', 'description', 'status', 'priority', 'energyLevel', 'ifStuckPlan', 'assigneeUid', 'assigneeName', 'dueDateMs', 'estimateMinutes', 'milestone', 'focused', 'substeps', 'completedSubsteps', 'githubIssueNumber', 'memberUids', 'stakeholderUids', 'upwardRequesterUid', 'isUpwardDelegated', 'updatedAt'])) ||
+        (isEditor && diffKeys.hasOnly(['title', 'description', 'status', 'priority', 'energyLevel', 'ifStuckPlan', 'assigneeUid', 'assigneeName', 'dueDateMs', 'estimateMinutes', 'milestone', 'focused', 'substeps', 'completedSubsteps', 'githubIssueNumber', 'stakeholderUids', 'upwardRequesterUid', 'isUpwardDelegated', 'updatedAt']))
       );
     }
 
-    // Owner/CEO, subtree root of the assignee, the assignee, or the requester of an
-    // accepted upward-delegated task may transition a task into or out of DONE
-    // (unassigned tasks fall back to canModifyTask).
-    function canCompleteTask(projectId, taskData) {
-      return projectData(projectId).ownerId == request.auth.uid ||
-             (taskData.assigneeUid != '' && (
-               taskData.assigneeUid == request.auth.uid ||
-               isSubtreeRootOf(projectId, taskData.assigneeUid) ||
-               (('isUpwardDelegated' in taskData) && taskData.isUpwardDelegated == true &&
-                ('upwardRequesterUid' in taskData) && taskData.upwardRequesterUid == request.auth.uid)
-             )) ||
-             (taskData.assigneeUid == '' && canModifyTask(projectId, taskData));
+    // Single-diff project update authorization (keeps expression count well below 1000).
+    function canUpdateProjectDoc(existingData, incomingData) {
+      let uid = request.auth.uid;
+      let diffKeys = incomingData.diff(existingData).affectedKeys();
+      let isMember = uid in existingData.memberUids;
+      let role = (uid in existingData.roles) ? existingData.roles[uid] : '';
+      let isAdmin = role in ['OWNER', 'ADMIN'];
+      let isEditor = role in ['OWNER', 'ADMIN', 'EDITOR'];
+      let sameInvite = incomingData.inviteCode == existingData.inviteCode;
+      return (
+        // Action 1: OWNER or ADMIN updates project settings, treasury, or inviteCode
+        (isAdmin && diffKeys.hasOnly(['name', 'description', 'sprintName', 'sprintDeadlineMs', 'githubOwner', 'githubRepo', 'webhookUrl', 'milestoneEmails', 'inviteCode', 'cashReserveInr', 'usdToInrRate', 'updatedAt'])) ||
+        // Action 1b: Trusted EDITOR updates treasury reserve & FX rate
+        (sameInvite && isEditor && diffKeys.hasOnly(['cashReserveInr', 'usdToInrRate', 'updatedAt'])) ||
+        // Action 2: OWNER or ADMIN manages RBAC roles, org-chart hierarchy, and denormalized index
+        (isAdmin && sameInvite && (existingData.ownerId in incomingData.memberUids) && incomingData.roles[existingData.ownerId] == 'OWNER' &&
+         diffKeys.hasOnly(['memberUids', 'roles', 'memberNames', 'customRoles', 'memberRoleIds', 'reportsTo', 'memberRanks', 'taskEditorUids', 'taskManagerUids', 'taskDeleterUids', 'memberAncestors', 'defaultJoinRoleId', 'updatedAt'])) ||
+        // Action 3: Teammate self-joins via valid inviteCode (EDITOR or VIEWER only)
+        (sameInvite && !isMember && (uid in incomingData.memberUids) &&
+         incomingData.memberUids.size() == existingData.memberUids.size() + 1 &&
+         incomingData.memberUids.hasAll(existingData.memberUids) &&
+         incomingData.roles.diff(existingData.roles).affectedKeys().hasOnly([uid]) &&
+         (incomingData.roles[uid] in ['EDITOR', 'VIEWER']) &&
+         incomingData.memberNames.diff(existingData.memberNames).affectedKeys().hasOnly([uid]) &&
+         diffKeys.hasOnly(['memberUids', 'roles', 'memberRoleIds', 'memberNames', 'updatedAt']) &&
+         exists(/databases/$(database)/documents/project_invites/$(existingData.inviteCode))) ||
+        // Action 4: Non-owner teammate leaves project
+        (sameInvite && isMember && uid != existingData.ownerId && !(uid in incomingData.memberUids) &&
+         incomingData.memberUids.size() == existingData.memberUids.size() - 1 &&
+         existingData.memberUids.hasAll(incomingData.memberUids) &&
+         existingData.roles.diff(incomingData.roles).affectedKeys().hasOnly([uid]) &&
+         existingData.memberNames.diff(existingData.memberNames).affectedKeys().hasOnly([uid]) &&
+         diffKeys.hasOnly(['memberUids', 'roles', 'memberRoleIds', 'reportsTo', 'activeFocusSessions', 'memberNames', 'updatedAt'])) ||
+        // Action 5: Active member updates own Body-Doubling Focus Presence or increments Shipped Momentum
+        (sameInvite && isMember && isEditor &&
+         diffKeys.hasOnly(['activeFocusSessions', 'shippedMomentumCount', 'updatedAt']) &&
+         (!('activeFocusSessions' in diffKeys) || incomingData.activeFocusSessions.diff(existingData.get('activeFocusSessions', {})).affectedKeys().hasOnly([uid])) &&
+         (!('shippedMomentumCount' in diffKeys) || incomingData.shippedMomentumCount >= existingData.get('shippedMomentumCount', 0)))
+      );
     }
 
     // --- Entity Validation Blueprints ---
@@ -203,7 +245,10 @@ service cloud.firestore {
              isValidStringList(data.completedSubsteps, 10, 140) &&
              data.githubIssueNumber is int && data.githubIssueNumber >= 0 &&
              data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 25 &&
-             data.memberUids[0] is string && data.memberUids[0].size() <= 128;
+             data.memberUids[0] is string && data.memberUids[0].size() <= 128 &&
+             (!('stakeholderUids' in data) || isValidStringList(data.stakeholderUids, 25, 128)) &&
+             (!('upwardRequesterUid' in data) || (data.upwardRequesterUid is string && data.upwardRequesterUid.size() <= 128)) &&
+             (!('isUpwardDelegated' in data) || data.isUpwardDelegated is bool);
     }
 
     function isValidProjectFile(data, projectId) {
@@ -339,7 +384,7 @@ service cloud.firestore {
                        incoming().roles[request.auth.uid] == 'OWNER' &&
                        incoming().memberNames.keys().hasOnly([request.auth.uid]) &&
                        incoming().keys().hasAll(['ownerId', 'name', 'description', 'sprintName', 'sprintDeadlineMs', 'githubOwner', 'githubRepo', 'inviteCode', 'webhookUrl', 'memberUids', 'roles', 'memberNames', 'milestoneEmails', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['ownerId', 'name', 'description', 'sprintName', 'sprintDeadlineMs', 'githubOwner', 'githubRepo', 'inviteCode', 'webhookUrl', 'memberUids', 'roles', 'memberNames', 'milestoneEmails', 'customRoles', 'memberRoleIds', 'reportsTo', 'memberRanks', 'taskEditorUids', 'taskManagerUids', 'taskDeleterUids', 'defaultJoinRoleId', 'cashReserveInr', 'usdToInrRate', 'shippedMomentumCount', 'activeFocusSessions', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['ownerId', 'name', 'description', 'sprintName', 'sprintDeadlineMs', 'githubOwner', 'githubRepo', 'inviteCode', 'webhookUrl', 'memberUids', 'roles', 'memberNames', 'milestoneEmails', 'customRoles', 'memberRoleIds', 'reportsTo', 'memberRanks', 'taskEditorUids', 'taskManagerUids', 'taskDeleterUids', 'memberAncestors', 'defaultJoinRoleId', 'cashReserveInr', 'usdToInrRate', 'shippedMomentumCount', 'activeFocusSessions', 'createdAt', 'updatedAt']) &&
                        isValidTimestamp(incoming().createdAt) &&
                        isValidTimestamp(incoming().updatedAt);
 
@@ -348,71 +393,8 @@ service cloud.firestore {
                        isValidProject(incoming()) &&
                        incoming().ownerId == existing().ownerId &&
                        incoming().createdAt == existing().createdAt &&
-                       isValidTimestamp(incoming().updatedAt) && (
-                         // Action 1: OWNER or ADMIN updates project settings, sprint deadline, GitHub repo, inviteCode, treasury, or milestone emails
-                         (
-                           (request.auth.uid in existing().roles) &&
-                           (existing().roles[request.auth.uid] in ['OWNER', 'ADMIN']) &&
-                           incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'sprintName', 'sprintDeadlineMs', 'githubOwner', 'githubRepo', 'webhookUrl', 'milestoneEmails', 'inviteCode', 'cashReserveInr', 'usdToInrRate', 'updatedAt'])
-                         ) ||
-                         // Action 1b: Trusted EDITOR (e.g. Ops Lead) updates treasury reserve & FX rate
-                         (
-                           incoming().inviteCode == existing().inviteCode &&
-                           (request.auth.uid in existing().roles) &&
-                           (existing().roles[request.auth.uid] in ['OWNER', 'ADMIN', 'EDITOR']) &&
-                           incoming().diff(existing()).affectedKeys().hasOnly(['cashReserveInr', 'usdToInrRate', 'updatedAt'])
-                         ) ||
-                         // Action 2: OWNER or ADMIN manages RBAC member roles, custom roles, org-chart hierarchy, and default join role (cannot demote or remove OWNER)
-                         (
-                           (request.auth.uid in existing().roles) &&
-                           (existing().roles[request.auth.uid] in ['OWNER', 'ADMIN']) &&
-                           incoming().inviteCode == existing().inviteCode &&
-                           (existing().ownerId in incoming().memberUids) &&
-                           incoming().roles[existing().ownerId] == 'OWNER' &&
-                           incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'roles', 'memberNames', 'customRoles', 'memberRoleIds', 'reportsTo', 'memberRanks', 'taskEditorUids', 'taskManagerUids', 'taskDeleterUids', 'defaultJoinRoleId', 'updatedAt'])
-                         ) ||
-                         // Action 3: Teammate self-joins using a valid inviteCode (strictly EDITOR or VIEWER base tier, zero privilege escalation)
-                         (
-                           incoming().inviteCode == existing().inviteCode &&
-                           !(request.auth.uid in existing().memberUids) &&
-                           (request.auth.uid in incoming().memberUids) &&
-                           incoming().memberUids.size() == existing().memberUids.size() + 1 &&
-                           incoming().memberUids.hasAll(existing().memberUids) &&
-                           incoming().roles.diff(existing().roles).affectedKeys().hasOnly([request.auth.uid]) &&
-                           (incoming().roles[request.auth.uid] in ['EDITOR', 'VIEWER']) &&
-                           incoming().memberNames.diff(existing().memberNames).affectedKeys().hasOnly([request.auth.uid]) &&
-                           incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'roles', 'memberRoleIds', 'memberNames', 'updatedAt']) &&
-                           exists(/databases/$(database)/documents/project_invites/$(existing().inviteCode))
-                         ) ||
-                         // Action 4: Non-owner teammate leaves project
-                         (
-                           incoming().inviteCode == existing().inviteCode &&
-                           (request.auth.uid in existing().memberUids) &&
-                           request.auth.uid != existing().ownerId &&
-                           !(request.auth.uid in incoming().memberUids) &&
-                           incoming().memberUids.size() == existing().memberUids.size() - 1 &&
-                           existing().memberUids.hasAll(incoming().memberUids) &&
-                           existing().roles.diff(incoming().roles).affectedKeys().hasOnly([request.auth.uid]) &&
-                           existing().memberNames.diff(incoming().memberNames).affectedKeys().hasOnly([request.auth.uid]) &&
-                           incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'roles', 'memberRoleIds', 'reportsTo', 'activeFocusSessions', 'memberNames', 'updatedAt'])
-                         ) ||
-                         // Action 5: Active member updates their own Body-Doubling Focus Presence or increments Shipped Momentum
-                         (
-                           incoming().inviteCode == existing().inviteCode &&
-                           (request.auth.uid in existing().memberUids) &&
-                           (request.auth.uid in existing().roles) &&
-                           (existing().roles[request.auth.uid] in ['OWNER', 'ADMIN', 'EDITOR']) &&
-                           incoming().diff(existing()).affectedKeys().hasOnly(['activeFocusSessions', 'shippedMomentumCount', 'updatedAt']) &&
-                           (
-                             !('activeFocusSessions' in incoming().diff(existing()).affectedKeys()) ||
-                             incoming().activeFocusSessions.diff(existing().get('activeFocusSessions', {})).affectedKeys().hasOnly([request.auth.uid])
-                           ) &&
-                           (
-                             !('shippedMomentumCount' in incoming().diff(existing()).affectedKeys()) ||
-                             incoming().shippedMomentumCount >= existing().get('shippedMomentumCount', 0)
-                           )
-                         )
-                       );
+                       isValidTimestamp(incoming().updatedAt) &&
+                       canUpdateProjectDoc(existing(), incoming());
 
       allow delete: if isSignedIn() && isValidId(projectId) && existing().ownerId == request.auth.uid;
 
@@ -434,7 +416,7 @@ service cloud.firestore {
                            memberRank(projectId, incoming().assigneeUid) <= memberRank(projectId, request.auth.uid)
                          ) &&
                          incoming().keys().hasAll(['projectId', 'creatorId', 'title', 'description', 'status', 'priority', 'assigneeUid', 'assigneeName', 'dueDateMs', 'estimateMinutes', 'milestone', 'focused', 'substeps', 'completedSubsteps', 'githubIssueNumber', 'memberUids', 'createdAt', 'updatedAt']) &&
-                         incoming().keys().hasOnly(['projectId', 'creatorId', 'title', 'description', 'status', 'priority', 'energyLevel', 'ifStuckPlan', 'assigneeUid', 'assigneeName', 'dueDateMs', 'estimateMinutes', 'milestone', 'focused', 'substeps', 'completedSubsteps', 'githubIssueNumber', 'memberUids', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['projectId', 'creatorId', 'title', 'description', 'status', 'priority', 'energyLevel', 'ifStuckPlan', 'assigneeUid', 'assigneeName', 'dueDateMs', 'estimateMinutes', 'milestone', 'focused', 'substeps', 'completedSubsteps', 'githubIssueNumber', 'memberUids', 'stakeholderUids', 'upwardRequesterUid', 'isUpwardDelegated', 'createdAt', 'updatedAt']) &&
                          isValidTimestamp(incoming().createdAt) &&
                          isValidTimestamp(incoming().updatedAt);
 
@@ -446,19 +428,7 @@ service cloud.firestore {
                          incoming().creatorId == existing().creatorId &&
                          incoming().createdAt == existing().createdAt &&
                          isValidTimestamp(incoming().updatedAt) &&
-                         canModifyTask(projectId, existing()) &&
-                         (!(incoming().status != existing().status && (incoming().status == 'DONE' || existing().status == 'DONE')) || canCompleteTask(projectId, existing())) && (
-                           // Tier 1: OWNER / ADMIN full task update + membership sync
-                           (
-                             isProjectAdmin(projectId) &&
-                             incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'status', 'priority', 'energyLevel', 'ifStuckPlan', 'assigneeUid', 'assigneeName', 'dueDateMs', 'estimateMinutes', 'milestone', 'focused', 'substeps', 'completedSubsteps', 'githubIssueNumber', 'memberUids', 'updatedAt'])
-                           ) ||
-                           // Tier 2: Creator / assignee / supervisor / task manager workflow updates (cannot alter memberUids)
-                           (
-                             isProjectEditor(projectId) &&
-                             incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'status', 'priority', 'energyLevel', 'ifStuckPlan', 'assigneeUid', 'assigneeName', 'dueDateMs', 'estimateMinutes', 'milestone', 'focused', 'substeps', 'completedSubsteps', 'githubIssueNumber', 'updatedAt'])
-                           )
-                         );
+                         canUpdateTaskDoc(projectId, existing(), incoming());
 
         allow delete: if isSignedIn() &&
                          isValidId(projectId) &&
