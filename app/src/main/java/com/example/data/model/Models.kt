@@ -176,13 +176,21 @@ enum class TaskStatus(val label: String) {
     }
 }
 
-// Permission helper for task completion
+// Permission helper for task completion:
+// - Workspace Owner/CEO is unrestricted across the workspace.
+// - Any subtree root (ancestor in `reportsTo`) is unrestricted within their own subtree.
+// - Assigned member can always complete their own task.
+// - Upward-delegated tasks grant task-scoped authority to the requester (`upwardRequesterUid`) for this task only.
+// - Unassigned tasks fall back to `canModifyTask`.
 fun Project.canCompleteTask(actorUid: String, task: SprintTask): Boolean {
-    // Owner can always complete any task
+    if (actorUid.isBlank()) return false
     if (actorUid == ownerId) return true
-    // If task has an assignee, only that assignee can complete
-    if (task.assigneeUid.isNotBlank()) return actorUid == task.assigneeUid
-    // Unassigned tasks: any member with edit rights can complete (reuse existing helper)
+    if (task.assigneeUid.isNotBlank()) {
+        if (actorUid == task.assigneeUid) return true
+        if (isSupervisorOf(actorUid, task.assigneeUid)) return true
+        if (task.isUpwardDelegated && task.upwardRequesterUid == actorUid) return true
+        return false
+    }
     return canModifyTask(actorUid, task)
 }
 
@@ -307,13 +315,15 @@ data class ProjectAuthorizationIndex(
     val memberRanks: Map<String, Int>,
     val taskEditorUids: List<String>,
     val taskManagerUids: List<String>,
-    val taskDeleterUids: List<String>
+    val taskDeleterUids: List<String>,
+    val memberAncestors: Map<String, List<String>> = emptyMap()
 ) {
     fun toFirestoreMap(): Map<String, Any> = mapOf(
         "memberRanks" to memberRanks,
         "taskEditorUids" to taskEditorUids,
         "taskManagerUids" to taskManagerUids,
-        "taskDeleterUids" to taskDeleterUids
+        "taskDeleterUids" to taskDeleterUids,
+        "memberAncestors" to memberAncestors
     )
 }
 
@@ -343,6 +353,7 @@ data class Project(
     val taskEditorUids: List<String> = emptyList(),
     val taskManagerUids: List<String> = emptyList(),
     val taskDeleterUids: List<String> = emptyList(),
+    val memberAncestors: Map<String, List<String>> = emptyMap(),
     val defaultJoinRoleId: String = ProjectRole.EDITOR.name,
     val cashReserveInr: Double = 0.0,
     val usdToInrRate: Double = 84.5,
@@ -452,7 +463,8 @@ data class Project(
             memberRanks = ranks,
             taskEditorUids = editors.toList(),
             taskManagerUids = managers.toList(),
-            taskDeleterUids = deleters.toList()
+            taskDeleterUids = deleters.toList(),
+            memberAncestors = com.example.domain.HierarchyApprovalEngine.buildMemberAncestors(this)
         )
     }
 
@@ -497,6 +509,9 @@ data class SprintTask(
     val completedSubsteps: List<String> = emptyList(),
     val githubIssueNumber: Long = 0L,
     val memberUids: List<String> = emptyList(),
+    val stakeholderUids: List<String> = emptyList(),
+    val upwardRequesterUid: String = "",
+    val isUpwardDelegated: Boolean = false,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
@@ -612,4 +627,68 @@ data class MilestoneEmailDraft(
     val body: String,
     val webhookDispatched: Boolean = false,
     val webhookStatusNote: String? = null
+)
+
+/**
+ * Cross-subtree or upward task-assignment request stored under
+ * `projects/{projectId}/task_requests/{requestId}`.
+ */
+@Keep
+@IgnoreExtraProperties
+data class TaskAssignmentRequest(
+    @DocumentId val id: String = "",
+    val projectId: String = "",
+    val category: String = "CROSS_SUBTREE",
+    val requesterUid: String = "",
+    val assigneeUid: String = "",
+    val approverManagerUid: String = "",
+    val commonAncestorUid: String = "",
+    val title: String = "",
+    val description: String = "",
+    val priority: String = TaskPriority.MEDIUM.name,
+    val dueDateMs: Long = 0L,
+    val managerDecision: String = "PENDING",
+    val ancestorDecision: String = "PENDING",
+    val assigneeDecision: String = "PENDING",
+    val effectiveStatus: String = "PENDING",
+    val stakeholderUids: List<String> = emptyList(),
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+/**
+ * Schedule postponement/preponement request routed to the Workspace Owner.
+ */
+@Keep
+@IgnoreExtraProperties
+data class ScheduleChangeRequest(
+    @DocumentId val id: String = "",
+    val projectId: String = "",
+    val taskId: String = "",
+    val requesterUid: String = "",
+    val ownerUid: String = "",
+    val kind: String = "POSTPONE",
+    val priority: String = TaskPriority.MEDIUM.name,
+    val proposedDueDateMs: Long = 0L,
+    val reason: String = "",
+    val status: String = "PENDING_OWNER",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+/**
+ * Zero-cost stakeholder notification stored under `projects/{projectId}/notifications/{notifId}`.
+ */
+@Keep
+@IgnoreExtraProperties
+data class WorkspaceNotification(
+    @DocumentId val id: String = "",
+    val projectId: String = "",
+    val taskId: String = "",
+    val eventType: String = "TASK_UPDATE",
+    val title: String = "",
+    val body: String = "",
+    val recipientUids: List<String> = emptyList(),
+    val readByUids: List<String> = emptyList(),
+    @ServerTimestamp val createdAt: Timestamp? = null
 )

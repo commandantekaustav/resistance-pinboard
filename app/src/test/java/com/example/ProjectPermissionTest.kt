@@ -38,7 +38,7 @@ class ProjectPermissionTest {
     )
 
     @Test
-    fun ownerAndAssigneeCanCompleteAssignedTask_whileOtherEditorsAndSupervisorsCannot() {
+    fun ownerAssigneeAndSubtreeRootCanCompleteAssignedTask_whileOutsideEditorsCannot() {
         val assignedTask = SprintTask(
             id = "t1",
             projectId = "proj_1",
@@ -49,7 +49,9 @@ class ProjectPermissionTest {
 
         assertTrue(project.canCompleteTask(ownerUid, assignedTask))
         assertTrue(project.canCompleteTask(assigneeUid, assignedTask))
-        assertFalse(project.canCompleteTask(creatorUid, assignedTask))
+        // Subtree root (direct supervisor in reportsTo) is unrestricted within their subtree
+        assertTrue(project.canCompleteTask(creatorUid, assignedTask))
+        // Outside editor in a different branch cannot complete
         assertFalse(project.canCompleteTask(otherEditorUid, assignedTask))
     }
 

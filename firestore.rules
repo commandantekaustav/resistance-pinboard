@@ -108,11 +108,27 @@ service cloud.firestore {
       );
     }
 
-    // Only the task's assignee or the workspace Owner may transition a task
-    // into or out of DONE (unassigned tasks fall back to canModifyTask).
+    // Subtree root check via denormalized `memberAncestors` map (O(1), no loops).
+    function isSubtreeRootOf(projectId, targetUid) {
+      return targetUid != '' && (
+        projectData(projectId).ownerId == request.auth.uid ||
+        ('memberAncestors' in projectData(projectId) &&
+         targetUid in projectData(projectId).memberAncestors &&
+         request.auth.uid in projectData(projectId).memberAncestors[targetUid])
+      );
+    }
+
+    // Owner/CEO, subtree root of the assignee, the assignee, or the requester of an
+    // accepted upward-delegated task may transition a task into or out of DONE
+    // (unassigned tasks fall back to canModifyTask).
     function canCompleteTask(projectId, taskData) {
       return projectData(projectId).ownerId == request.auth.uid ||
-             (taskData.assigneeUid != '' && taskData.assigneeUid == request.auth.uid) ||
+             (taskData.assigneeUid != '' && (
+               taskData.assigneeUid == request.auth.uid ||
+               isSubtreeRootOf(projectId, taskData.assigneeUid) ||
+               (('isUpwardDelegated' in taskData) && taskData.isUpwardDelegated == true &&
+                ('upwardRequesterUid' in taskData) && taskData.upwardRequesterUid == request.auth.uid)
+             )) ||
              (taskData.assigneeUid == '' && canModifyTask(projectId, taskData));
     }
 
@@ -160,6 +176,7 @@ service cloud.firestore {
              (!('taskEditorUids' in data) || (data.taskEditorUids is list && data.taskEditorUids.size() <= 25)) &&
              (!('taskManagerUids' in data) || (data.taskManagerUids is list && data.taskManagerUids.size() <= 25)) &&
              (!('taskDeleterUids' in data) || (data.taskDeleterUids is list && data.taskDeleterUids.size() <= 25)) &&
+             (!('memberAncestors' in data) || (data.memberAncestors is map && data.memberAncestors.size() <= 25)) &&
              (!('defaultJoinRoleId' in data) || (data.defaultJoinRoleId is string && data.defaultJoinRoleId.size() >= 1 && data.defaultJoinRoleId.size() <= 64)) &&
              (!('cashReserveInr' in data) || (data.cashReserveInr is number && data.cashReserveInr >= 0)) &&
              (!('usdToInrRate' in data) || (data.usdToInrRate is number && data.usdToInrRate > 0 && data.usdToInrRate <= 500)) &&
@@ -620,6 +637,47 @@ service cloud.firestore {
                            isProjectRole(projectId, ['OWNER', 'ADMIN']) ||
                            (existing().creatorId == request.auth.uid && isProjectRole(projectId, ['EDITOR']))
                          );
+      }
+
+      // --- 9. Hierarchical Task Assignment Requests (Cross-Subtree & Upward) ---
+      match /task_requests/{requestId} {
+        allow get, list: if isSignedIn() && isValidId(projectId) && isProjectMember(projectId);
+
+        allow create: if isSignedIn() &&
+                         isValidId(projectId) &&
+                         isValidId(requestId) &&
+                         isProjectEditor(projectId) &&
+                         incoming().projectId == projectId &&
+                         incoming().requesterUid == request.auth.uid &&
+                         incoming().category in ['CROSS_SUBTREE', 'UPWARD_REQUEST'] &&
+                         incoming().effectiveStatus == 'PENDING';
+
+        allow update: if isSignedIn() &&
+                         isValidId(projectId) &&
+                         isValidId(requestId) &&
+                         isProjectMember(projectId) && (
+                           projectData(projectId).ownerId == request.auth.uid ||
+                           (existing().category == 'CROSS_SUBTREE' &&
+                            (request.auth.uid == existing().approverManagerUid ||
+                             request.auth.uid == existing().commonAncestorUid)) ||
+                           (existing().category == 'UPWARD_REQUEST' &&
+                            request.auth.uid == existing().assigneeUid)
+                         );
+
+        allow delete: if isSignedIn() &&
+                         isValidId(projectId) &&
+                         isValidId(requestId) &&
+                         (projectData(projectId).ownerId == request.auth.uid ||
+                          existing().requesterUid == request.auth.uid);
+      }
+
+      // --- 10. Zero-Cost Stakeholder Notifications ---
+      match /notifications/{notifId} {
+        allow get, list: if isSignedIn() && isValidId(projectId) && isProjectMember(projectId);
+        allow create: if isSignedIn() && isValidId(projectId) && isProjectEditor(projectId);
+        allow update: if isSignedIn() && isValidId(projectId) && isProjectMember(projectId) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['readByUids']);
+        allow delete: if isSignedIn() && isValidId(projectId) && isProjectAdmin(projectId);
       }
     }
   }
