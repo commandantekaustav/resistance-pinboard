@@ -137,4 +137,22 @@ class StartupOpsEngineTest {
         val pillarsCovered = templates.map { it.pillar }.toSet()
         assertEquals(CompliancePillar.entries.toSet(), pillarsCovered)
     }
+
+    @Test
+    fun emptyWorkspaceWithZeroReserveAndZeroBurnReturnsZeroRunwayFraction() {
+        val project = Project(id = "p3", cashReserveInr = 0.0)
+        val summary = StartupOpsEngine.compute(project, emptyList(), emptyList())
+        assertEquals(0.0, summary.cashReserveInr, 0.01)
+        assertEquals(0.0, summary.monthlyNetBurnInr, 0.01)
+        assertNull(summary.runwayMonths)
+        assertEquals(0f, summary.runwayHorizonFraction, 0.001f)
+    }
+
+    @Test
+    fun positiveReserveWithZeroBurnReturnsFullRunwayFraction() {
+        val project = Project(id = "p4", cashReserveInr = 2_00_000.0)
+        val summary = StartupOpsEngine.compute(project, emptyList(), emptyList())
+        assertNull(summary.runwayMonths)
+        assertEquals(1f, summary.runwayHorizonFraction, 0.001f)
+    }
 }

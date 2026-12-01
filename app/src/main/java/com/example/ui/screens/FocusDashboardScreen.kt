@@ -112,6 +112,7 @@ fun FocusDashboardScreen(
     onOpenOpsScreen: () -> Unit,
     onCompleteTask: (SprintTask) -> Unit,
     onToggleSubstep: (SprintTask, String) -> Unit,
+    onAddSubstep: (SprintTask, String) -> Unit = { _, _ -> },
     onPinFocusTask: (SprintTask) -> Unit,
     onCreateProjectClick: () -> Unit,
     onJoinProjectClick: () -> Unit,
@@ -135,6 +136,8 @@ fun FocusDashboardScreen(
     val milestoneDone = tasks.count { it.milestone && it.taskStatus == TaskStatus.DONE }
     val milestoneTotal = tasks.count { it.milestone }
     val progressFraction = if (tasks.isEmpty()) 0f else doneCount.toFloat() / tasks.size.toFloat()
+    var showOnboardingTip by remember(project.id) { mutableStateOf(doneCount == 0 && tasks.size <= 3) }
+    var showInsightsSection by remember(project.id) { mutableStateOf(false) }
     val focusTask = energyFilteredOpen.firstOrNull { it.focused }
         ?: energyFilteredOpen.firstOrNull()
         ?: if (selectedEnergyFilter == null) openTasks.firstOrNull() else null
@@ -209,6 +212,49 @@ fun FocusDashboardScreen(
                 }
             }
 
+            // 1b. Quick-Start Onboarding Tip (dismissible)
+            if (showOnboardingTip && !calmModeEnabled) {
+                item {
+                    AtisaHairlineCard(
+                        shape = MaterialTheme.shapes.medium,
+                        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("onboarding_tip_card")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = "GETTING STARTED",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                Text(
+                                    text = "Focus runs your active timer & next step. Use Tasks to plan work, Ops for cash & runway, and Team for roles.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            TextButton(
+                                onClick = { showOnboardingTip = false },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                            ) {
+                                Text("Got it", style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+                    }
+                }
+            }
+
             // 2. Live Team Body-Doubling Strip (Ambient Co-Working Presence)
             if (coFocusPeers.isNotEmpty()) {
                 item {
@@ -255,6 +301,7 @@ fun FocusDashboardScreen(
                     onResetTimer = onResetTimer,
                     onCompleteTask = onCompleteTask,
                     onToggleSubstep = onToggleSubstep,
+                    onAddSubstep = onAddSubstep,
                     onClearEnergyFilter = { onSelectEnergyFilter(null) },
                     onQuickAddTaskClick = onQuickAddTaskClick
                 )
@@ -271,29 +318,62 @@ fun FocusDashboardScreen(
                 }
             }
 
-            // 6. Spatial Sprint Horizon + Startup Ops Pulse + Forecast (hidden in Calm Mode)
-            item {
-                AnimatedVisibility(visible = !calmModeEnabled) {
-                    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        SprintProgressAndHorizonCard(
-                            progress = progressFraction,
-                            sprintRemainingFraction = sprintRemainingFraction,
-                            doneCount = doneCount,
-                            totalCount = tasks.size,
-                            milestoneDone = milestoneDone,
-                            milestoneTotal = milestoneTotal,
-                            deadlineLabel = formatDeadline(project.sprintDeadlineMs),
-                            roleLabel = "${capabilities.customRole.name} · R${capabilities.rank}"
-                        )
-                        StartupOpsPulseStrip(
-                            opsSummary = opsSummary,
-                            onOpenOps = onOpenOpsScreen
-                        )
-                        SprintForecastCard(
-                            forecast = forecast,
-                            canEdit = capabilities.canEditContent,
-                            onPinFocusTask = onPinFocusTask
-                        )
+            // 6. Collapsible Sprint Progress + Ops Pulse + Forecast (hidden in Calm Mode)
+            if (!calmModeEnabled) {
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Surface(
+                            shape = MaterialTheme.shapes.medium,
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(MaterialTheme.shapes.medium)
+                                .clickable { showInsightsSection = !showInsightsSection }
+                                .testTag("toggle_sprint_insights")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Sprint Progress & Runway (${(progressFraction * 100).toInt()}%)",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = if (showInsightsSection) "Hide" else "Show",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+
+                        AnimatedVisibility(visible = showInsightsSection) {
+                            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                                SprintProgressAndHorizonCard(
+                                    progress = progressFraction,
+                                    sprintRemainingFraction = sprintRemainingFraction,
+                                    doneCount = doneCount,
+                                    totalCount = tasks.size,
+                                    milestoneDone = milestoneDone,
+                                    milestoneTotal = milestoneTotal,
+                                    deadlineLabel = formatDeadline(project.sprintDeadlineMs),
+                                    roleLabel = "${capabilities.customRole.name} · R${capabilities.rank}"
+                                )
+                                StartupOpsPulseStrip(
+                                    opsSummary = opsSummary,
+                                    onOpenOps = onOpenOpsScreen
+                                )
+                                SprintForecastCard(
+                                    forecast = forecast,
+                                    canEdit = capabilities.canEditContent,
+                                    onPinFocusTask = onPinFocusTask
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -395,13 +475,13 @@ private fun QuickBrainDumpBar(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "WORKING-MEMORY PARKING LOT",
+                    text = "QUICK NOTE",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 if (untriagedCount > 0) {
                     Text(
-                        text = "$untriagedCount parked → Triage",
+                        text = "$untriagedCount saved → Review",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.clickable { onOpenInbox() }
@@ -478,8 +558,8 @@ private fun StartupOpsPulseStrip(
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             PulseMetricColumn(label = "RUNWAY", value = runwayText, modifier = Modifier.weight(1f))
-            PulseMetricColumn(label = "AI CREDITS", value = creditsText, modifier = Modifier.weight(1f))
-            PulseMetricColumn(label = "INDIA COMPLIANCE", value = complianceText, modifier = Modifier.weight(1f))
+            PulseMetricColumn(label = "CREDITS", value = creditsText, modifier = Modifier.weight(1f))
+            PulseMetricColumn(label = "COMPLIANCE", value = complianceText, modifier = Modifier.weight(1f))
         }
     }
 }
@@ -521,6 +601,7 @@ private fun FocusNowHeroCard(
     onResetTimer: () -> Unit,
     onCompleteTask: (SprintTask) -> Unit,
     onToggleSubstep: (SprintTask, String) -> Unit,
+    onAddSubstep: (SprintTask, String) -> Unit,
     onClearEnergyFilter: () -> Unit,
     onQuickAddTaskClick: () -> Unit
 ) {
@@ -718,11 +799,11 @@ private fun FocusNowHeroCard(
                 }
 
                 // Micro-steps (highlights next physical action during 2m Ignition)
-                if (focusTask.substeps.isNotEmpty()) {
+                if (focusTask.substeps.isNotEmpty() || (canEdit && focusTask.substeps.size < 10)) {
                     val visibleSteps = if (timerState.isIgnitionMode) {
                         listOfNotNull(focusTask.nextMicroStep)
                     } else {
-                        focusTask.substeps.take(4)
+                        focusTask.substeps
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         visibleSteps.forEach { step ->
@@ -753,6 +834,45 @@ private fun FocusNowHeroCard(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
+                            }
+                        }
+
+                        if (canEdit && focusTask.substeps.size < 10) {
+                            var newStepDraft by remember(focusTask.id) { mutableStateOf("") }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 4.dp)
+                            ) {
+                                OutlinedTextField(
+                                    value = newStepDraft,
+                                    onValueChange = { newStepDraft = it.take(140) },
+                                    placeholder = { Text("Add next microstep…") },
+                                    singleLine = true,
+                                    textStyle = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("focus_add_microstep_input")
+                                )
+                                FilledTonalIconButton(
+                                    onClick = {
+                                        val trimmed = newStepDraft.trim()
+                                        if (trimmed.isNotBlank()) {
+                                            onAddSubstep(focusTask, trimmed)
+                                            newStepDraft = ""
+                                        }
+                                    },
+                                    enabled = newStepDraft.isNotBlank(),
+                                    modifier = Modifier.testTag("focus_add_microstep_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Add,
+                                        contentDescription = "Add microstep",
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -797,10 +917,9 @@ private fun FocusNowHeroCard(
                     ) {
                         Icon(Icons.Outlined.Refresh, contentDescription = "Reset focus timer")
                     }
-                    if (canEdit) {
+                    if (canEdit && canCompleteFocusTask) {
                         FilledTonalButton(
                             onClick = { onCompleteTask(focusTask) },
-                            enabled = canCompleteFocusTask,
                             modifier = Modifier.height(46.dp).testTag("complete_focus_task_button")
                         ) {
                             Icon(Icons.Filled.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -888,7 +1007,7 @@ private fun SprintProgressAndHorizonCard(
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
-                        text = "Sprint Execution & Time Horizon",
+                        text = "Sprint Progress",
                         style = MaterialTheme.typography.titleMedium
                     )
                     Text(

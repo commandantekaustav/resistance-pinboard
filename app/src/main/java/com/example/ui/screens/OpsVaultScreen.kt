@@ -81,9 +81,9 @@ import com.example.viewmodel.RoleCapabilities
 import java.util.Locale
 
 private enum class OpsSection(val label: String) {
-    RUNWAY("Runway & Burn"),
-    CREDITS("Cloud Credits"),
-    COMPLIANCE("India & AI")
+    RUNWAY("Runway"),
+    CREDITS("Credits"),
+    COMPLIANCE("Compliance")
 }
 
 @Composable
@@ -368,7 +368,7 @@ private fun RunwayHeroCard(
     val horizonColor = horizonSemanticColor(summary.runwayHorizonFraction)
     val runwayPrimary = summary.runwayMonths?.let {
         String.format(Locale.US, "%.1f months", it)
-    } ?: if (summary.cashReserveInr > 0.0) "Self-sustaining" else "Set treasury"
+    } ?: if (summary.cashReserveInr > 0.0) "Self-sustaining" else "Set cash"
 
     val effectiveText = summary.effectiveRunwayWithCreditsMonths?.let {
         String.format(Locale.US, "%.1f mo incl. credits", it)
@@ -386,7 +386,7 @@ private fun RunwayHeroCard(
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        text = "BOOTSTRAPPED SURVIVAL HORIZON",
+                        text = "RUNWAY HORIZON",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -441,17 +441,17 @@ private fun RunwayHeroCard(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 OpsMetricCell(
-                    label = "CASH RESERVE",
+                    label = "CASH",
                     value = StartupOpsEngine.formatInrCompact(summary.cashReserveInr),
                     modifier = Modifier.weight(1f)
                 )
                 OpsMetricCell(
-                    label = "NET BURN / MO",
+                    label = "BURN / MO",
                     value = StartupOpsEngine.formatInrCompact(summary.monthlyNetBurnInr),
                     modifier = Modifier.weight(1f)
                 )
                 OpsMetricCell(
-                    label = "AI COMPUTE %",
+                    label = "AI SHARE",
                     value = "${summary.aiComputeSharePct}%",
                     modifier = Modifier.weight(1f)
                 )

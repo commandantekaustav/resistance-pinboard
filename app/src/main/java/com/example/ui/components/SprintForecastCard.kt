@@ -148,7 +148,7 @@ fun SprintForecastCard(
                     modifier = Modifier.weight(1f)
                 )
                 ForecastMetricTile(
-                    label = "FOCUS BUDGET",
+                    label = "BUDGET",
                     value = "${forecast.remainingFocusBlocks} × ${forecast.focusBlockMinutes}m",
                     modifier = Modifier.weight(1f)
                 )
@@ -366,12 +366,16 @@ private fun PaceSparkline(
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "Ideal pace (dashed) vs. actual momentum",
+                text = "Ideal pace (dashed) vs. actual",
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
             )
             Text(
                 text = "Target ${(idealProgress * 100).toInt()}%",

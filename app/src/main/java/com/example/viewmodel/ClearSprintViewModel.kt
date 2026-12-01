@@ -728,6 +728,38 @@ class ClearSprintViewModel(
         }
     }
 
+    fun addSubstep(task: SprintTask, rawStep: String) {
+        val project = activeProject.value ?: return
+        if (!capabilities.value.canEditContent) {
+            _statusBanner.value = "Read-only role cannot add microsteps."
+            return
+        }
+        if (!project.canModifyTask(currentUserId, task)) {
+            _statusBanner.value = "You can only update tasks you own, are assigned to, or supervise."
+            return
+        }
+        val cleanStep = rawStep.trim().take(140)
+        if (cleanStep.isBlank()) return
+        if (task.substeps.size >= 10) {
+            _statusBanner.value = "Maximum 10 microsteps per task."
+            return
+        }
+        if (task.substeps.any { it.equals(cleanStep, ignoreCase = true) }) {
+            _statusBanner.value = "That microstep already exists."
+            return
+        }
+        val updated = (task.substeps + cleanStep).take(10)
+        viewModelScope.launch {
+            projectRepository.updateTask(
+                project.id,
+                task.id,
+                mapOf("substeps" to updated)
+            ).onFailure {
+                _statusBanner.value = it.message ?: "Unable to add microstep."
+            }
+        }
+    }
+
     fun pinFocusTask(task: SprintTask) {
         val project = activeProject.value ?: return
         if (!capabilities.value.canEditContent) return

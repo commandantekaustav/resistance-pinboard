@@ -23,6 +23,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CenterFocusStrong
 import androidx.compose.material.icons.outlined.CheckCircleOutline
 import androidx.compose.material.icons.outlined.Close
@@ -63,7 +64,6 @@ import com.example.data.model.Project
 import com.example.data.model.SprintTask
 import com.example.data.model.TaskPriority
 import com.example.data.model.TaskStatus
-import com.example.data.model.canCompleteTask
 import com.example.ui.theme.AtisaHairlineCard
 import com.example.viewmodel.RoleCapabilities
 
@@ -86,6 +86,7 @@ fun TasksScreen(
     formatDeadline: (Long) -> String,
     onUpdateStatus: (SprintTask, TaskStatus) -> Unit,
     onToggleSubstep: (SprintTask, String) -> Unit,
+    onAddSubstep: (SprintTask, String) -> Unit = { _, _ -> },
     onPinFocus: (SprintTask) -> Unit,
     onDeleteTask: (SprintTask) -> Unit,
     onTriageBrainDumpToTask: (BrainDumpItem, EnergyLevel) -> Unit,
@@ -227,6 +228,7 @@ fun TasksScreen(
                             onUpdateStatus(task, next)
                         },
                         onToggleSubstep = { step -> onToggleSubstep(task, step) },
+                        onAddSubstep = { step -> onAddSubstep(task, step) },
                         onPinFocus = { onPinFocus(task) },
                         onDelete = { onDeleteTask(task) }
                     )
@@ -319,6 +321,7 @@ private fun TaskItemCard(
     onToggleExpand: () -> Unit,
     onCycleStatus: () -> Unit,
     onToggleSubstep: (String) -> Unit,
+    onAddSubstep: (String) -> Unit,
     onPinFocus: () -> Unit,
     onDelete: () -> Unit
 ) {
@@ -466,7 +469,7 @@ private fun TaskItemCard(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    if (task.substeps.isNotEmpty()) {
+                    if (task.substeps.isNotEmpty() || (canEdit && task.substeps.size < 10)) {
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             task.substeps.forEach { step ->
                                 val checked = step in task.completedSubsteps
@@ -485,6 +488,44 @@ private fun TaskItemCard(
                                         style = MaterialTheme.typography.bodySmall,
                                         textDecoration = if (checked) TextDecoration.LineThrough else TextDecoration.None
                                     )
+                                }
+                            }
+                            if (canEdit && task.substeps.size < 10) {
+                                var newStepDraft by remember(task.id) { mutableStateOf("") }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 4.dp)
+                                ) {
+                                    OutlinedTextField(
+                                        value = newStepDraft,
+                                        onValueChange = { newStepDraft = it.take(140) },
+                                        placeholder = { Text("Add next microstep…") },
+                                        singleLine = true,
+                                        textStyle = MaterialTheme.typography.bodySmall,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("task_add_microstep_input")
+                                    )
+                                    IconButton(
+                                        onClick = {
+                                            val trimmed = newStepDraft.trim()
+                                            if (trimmed.isNotBlank()) {
+                                                onAddSubstep(trimmed)
+                                                newStepDraft = ""
+                                            }
+                                        },
+                                        enabled = newStepDraft.isNotBlank(),
+                                        modifier = Modifier.testTag("task_add_microstep_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Add,
+                                            contentDescription = "Add microstep",
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
                                 }
                             }
                         }

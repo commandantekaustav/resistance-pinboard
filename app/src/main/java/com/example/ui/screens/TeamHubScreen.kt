@@ -25,10 +25,12 @@ import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.GroupAdd
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -79,7 +81,7 @@ import com.example.viewmodel.RoleCapabilities
 private enum class HubSection(val label: String) {
     WORKSPACE("Team"),
     GITHUB("GitHub"),
-    FOCUS_WIDGET("Focus & Widget")
+    FOCUS_WIDGET("Focus")
 }
 
 @Composable
@@ -365,6 +367,8 @@ private fun WorkspaceAndRbacSection(
 
         // Team Invite Code + Custom Roles & Dual Hierarchy
         if (activeProject != null) {
+            var expandedRoleId by remember { mutableStateOf<String?>(null) }
+            var inspectingRole by remember { mutableStateOf<CustomRole?>(null) }
             val allRoles = remember(activeProject) { activeProject.effectiveCustomRoles() }
             val defaultJoinRole = remember(activeProject) { activeProject.defaultJoinRole() }
             val joinEligibleRoles = remember(allRoles) {
@@ -524,7 +528,13 @@ private fun WorkspaceAndRbacSection(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    Text(text = memberName, style = MaterialTheme.typography.titleSmall)
+                                    Text(
+                                        text = memberName,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
                                     Text(
                                         text = "R${customRole.rank}",
                                         style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily),
@@ -548,13 +558,33 @@ private fun WorkspaceAndRbacSection(
                             Box {
                                 FilterChip(
                                     selected = isOwner,
-                                    onClick = { if (canManageTarget) menuOpen = true },
-                                    label = { Text(customRole.name) }
+                                    onClick = {
+                                        if (canManageTarget) {
+                                            menuOpen = true
+                                        } else {
+                                            inspectingRole = customRole
+                                        }
+                                    },
+                                    label = { Text(customRole.name) },
+                                    trailingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Outlined.ExpandMore,
+                                            contentDescription = "View or change role",
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
                                 )
                                 DropdownMenu(
                                     expanded = menuOpen,
                                     onDismissRequest = { menuOpen = false }
                                 ) {
+                                    DropdownMenuItem(
+                                        text = { Text("View role permissions", color = MaterialTheme.colorScheme.primary) },
+                                        onClick = {
+                                            menuOpen = false
+                                            inspectingRole = customRole
+                                        }
+                                    )
                                     assignableRoles.forEach { r ->
                                         DropdownMenuItem(
                                             text = { Text("${r.name} (Rank ${r.rank}) — ${r.tier.label}") },
@@ -637,6 +667,7 @@ private fun WorkspaceAndRbacSection(
                     }
 
                     allRoles.forEach { role ->
+                        val isExpanded = expandedRoleId == role.id
                         val canEditThisRole = capabilities.canManageRoles &&
                             role.id != ProjectRole.OWNER.name &&
                             (currentUserId == activeProject.ownerId || role.rank < capabilities.rank)
@@ -646,44 +677,136 @@ private fun WorkspaceAndRbacSection(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(MaterialTheme.shapes.medium)
-                                .clickable(enabled = canEditThisRole) { editingRole = role }
+                                .clickable {
+                                    expandedRoleId = if (isExpanded) null else role.id
+                                }
+                                .testTag("role_card_${role.id}")
                         ) {
-                            Row(
+                            Column(
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        Text(role.name, style = MaterialTheme.typography.titleSmall)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Text(role.name, style = MaterialTheme.typography.titleSmall)
+                                            Text(
+                                                text = "Rank ${role.rank} · ${role.tier.label}",
+                                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily),
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                        }
                                         Text(
-                                            text = "Rank ${role.rank} · ${role.tier.label}",
-                                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily),
-                                            color = MaterialTheme.colorScheme.primary
+                                            text = role.description,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = if (isExpanded) Int.MAX_VALUE else 1,
+                                            overflow = if (isExpanded) TextOverflow.Clip else TextOverflow.Ellipsis
                                         )
                                     }
-                                    Text(
-                                        text = role.description,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        if (canEditThisRole) {
+                                            TextButton(
+                                                onClick = { editingRole = role },
+                                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                            ) {
+                                                Text(
+                                                    text = "Edit",
+                                                    style = MaterialTheme.typography.labelMedium
+                                                )
+                                            }
+                                        }
+                                        Text(
+                                            text = if (isExpanded) "Hide" else "Details",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
                                 }
-                                if (canEditThisRole) {
-                                    Text(
-                                        text = "Edit",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
+                                if (isExpanded) {
+                                    val perms = rolePermissionLabels(role)
+                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text(
+                                            text = "PERMISSIONS",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                        if (perms.isEmpty()) {
+                                            Text(
+                                                text = "• Read-only workspace visibility",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        } else {
+                                            perms.forEach { perm ->
+                                                Text(
+                                                    text = "• $perm",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
                 }
+            }
+
+            inspectingRole?.let { role ->
+                val perms = rolePermissionLabels(role)
+                AlertDialog(
+                    onDismissRequest = { inspectingRole = null },
+                    title = { Text(role.name) },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = "Rank ${role.rank} · Base Tier: ${role.tier.label}",
+                                style = MaterialTheme.typography.labelMedium.copy(fontFamily = MonoFontFamily),
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = role.description,
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                            Text(
+                                text = "PERMISSIONS",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            if (perms.isEmpty()) {
+                                Text(
+                                    text = "• Read-only workspace visibility",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            } else {
+                                perms.forEach { perm ->
+                                    Text(
+                                        text = "• $perm",
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                }
+                            }
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(onClick = { inspectingRole = null }) {
+                            Text("Close")
+                        }
+                    }
+                )
             }
         }
     }
@@ -947,4 +1070,15 @@ private fun GitHubIntegrationSection(
             }
         }
     }
+}
+
+private fun rolePermissionLabels(role: CustomRole): List<String> = buildList {
+    if (role.canEditTasks) add("Create & update assigned tasks")
+    if (role.canManageAllTasks) add("Manage tasks at or below rank")
+    if (role.canDeleteAnyTask) add("Delete any task at or below rank")
+    if (role.canManageFiles) add("Manage workspace files & specs")
+    if (role.canManageOps) add("Manage Ops runway, ledger & compliance")
+    if (role.canManageMembers) add("Manage members & supervisors")
+    if (role.canManageRoles) add("Create & edit custom roles")
+    if (role.canManageSettings) add("Manage workspace settings")
 }
