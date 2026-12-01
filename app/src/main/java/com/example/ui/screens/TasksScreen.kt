@@ -64,6 +64,7 @@ import com.example.data.model.Project
 import com.example.data.model.SprintTask
 import com.example.data.model.TaskPriority
 import com.example.data.model.TaskStatus
+import com.example.data.model.canCompleteTask
 import com.example.ui.theme.AtisaHairlineCard
 import com.example.viewmodel.RoleCapabilities
 
