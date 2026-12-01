@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>devdox — Telemetry</title>
+  <link rel="stylesheet" href="./devdox.css" />
+</head>
+<body>
+  <div class="wrap">
+    <header class="topbar" id="topbar"></header>
+    <h1>Telemetry Dashboard</h1>
+    <p class="sub">Compact resolution and activity metrics.</p>
+    <div class="grid-4" id="kpi-strip"></div>
+    <div class="card" style="margin-bottom: 12px;">
+      <div class="row-head">
+        <span class="card-title">Resolution Rate</span>
+        <span class="badge resolved" id="res-pct">0%</span>
+      </div>
+      <div class="bar-track"><div class="bar-fill" id="res-bar" style="width:0%"></div></div>
+    </div>
+    <div class="card">
+      <div class="card-title" style="margin-bottom: 10px;">By Area</div>
+      <div class="list" id="area-breakdown"></div>
+    </div>
+  </div>
+  <script type="module">
+    import { esc, requireSession } from "./devdox-core.js";
+    const data = requireSession("telemetry.html");
+    if (data) {
+      const total = data.issues.length;
+      const open = data.issues.filter((i) => i.status === "OPEN").length;
+      const resolved = data.issues.filter((i) => i.status === "RESOLVED").length;
+      const highOpen = data.issues.filter((i) => i.status === "OPEN" && i.severity === "HIGH").length;
+      const pct = total ? Math.round((resolved / total) * 100) : 0;
+
+      document.getElementById("kpi-strip").innerHTML = [
+        [total, "Tracked", ""],
+        [open, "Open", "color:var(--coral)"],
+        [resolved, "Resolved", "color:var(--teal)"],
+        [highOpen, "High Open", "color:var(--amber)"],
+      ].map(([v, l, st]) => `<div class="card"><div class="stat-val" style="${st}">${v}</div><div class="stat-lbl">${l}</div></div>`).join("");
+
+      document.getElementById("res-pct").textContent = `${pct}% (${resolved}/${total})`;
+      document.getElementById("res-bar").style.width = `${pct}%`;
+
+      const byArea = {};
+      for (const i of data.issues) {
+        byArea[i.area] = byArea[i.area] || { total: 0, resolved: 0 };
+        byArea[i.area].total++;
+        if (i.status === "RESOLVED") byArea[i.area].resolved++;
+      }
+      document.getElementById("area-breakdown").innerHTML = Object.entries(byArea).map(([area, c]) => `
+        <div class="row-head" style="margin-bottom:0;">
+          <span style="font-size:13px;">${esc(area)}</span>
+          <span class="badge">${c.resolved}/${c.total} resolved</span>
+        </div>
+      `).join("");
+    }
+  </script>
+</body>
+</html>

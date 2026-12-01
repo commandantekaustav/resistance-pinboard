@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>devdox — Progress Log</title>
+  <link rel="stylesheet" href="./devdox.css" />
+</head>
+<body>
+  <div class="wrap">
+    <header class="topbar" id="topbar"></header>
+    <h1>Progress Log</h1>
+    <p class="sub" id="log-count">Loading…</p>
+    <div class="filters" id="log-filters">
+      <button class="chip active" data-t="ALL">ALL</button>
+      <button class="chip" data-t="RBAC">RBAC</button>
+      <button class="chip" data-t="UI/UX">UI/UX</button>
+      <button class="chip" data-t="FIRESTORE">FIRESTORE</button>
+      <button class="chip" data-t="MAINT">MAINT</button>
+      <input class="input" id="lq" type="search" placeholder="Search logs…" style="margin-left:auto;min-width:200px;" />
+    </div>
+    <div class="list" id="log-list"></div>
+  </div>
+  <script type="module">
+    import { esc, requireSession } from "./devdox-core.js";
+    const data = requireSession("logs.html");
+    if (data) {
+      let tag = "ALL";
+      let q = "";
+      const render = () => {
+        const list = data.logs.filter((l) => {
+          const mt = tag === "ALL" || l.tag === tag;
+          const mq = !q || `${l.id} ${l.title} ${l.description} ${l.commit}`.toLowerCase().includes(q);
+          return mt && mq;
+        });
+        document.getElementById("log-count").textContent = `Showing ${list.length} of ${data.logs.length} timestamped entries.`;
+        document.getElementById("log-list").innerHTML = list.map((l) => `
+          <article class="card">
+            <div class="row-head">
+              <div class="card-title">${esc(l.id)} · ${esc(l.title)}</div>
+              <div class="badges">
+                <span class="badge resolved">${esc(l.formattedTime)}</span>
+                <span class="badge">${esc(l.tag)}</span>
+                <span class="badge">${esc(l.branch)} · ${esc(l.commit)}</span>
+              </div>
+            </div>
+            <div class="card-desc">${esc(l.description)}</div>
+            ${l.evidence ? `<div class="evidence">${esc(l.evidence)}</div>` : ""}
+          </article>
+        `).join("");
+      };
+      document.querySelectorAll("#log-filters .chip").forEach((b) => b.addEventListener("click", () => {
+        document.querySelectorAll("#log-filters .chip").forEach((c) => c.classList.remove("active"));
+        b.classList.add("active");
+        tag = b.dataset.t;
+        render();
+      }));
+      document.getElementById("lq").addEventListener("input", (e) => {
+        q = e.target.value.trim().toLowerCase();
+        render();
+      });
+      render();
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>devdox — Atisa Engineering Hub</title>
+  <link rel="stylesheet" href="./devdox.css" />
+</head>
+<body>
+  <div class="wrap">
+    <header class="topbar" id="topbar"></header>
+    <h1>devdox</h1>
+    <p class="sub" id="hub-summary">Loading encrypted workspace state…</p>
+    <div class="grid-2">
+      <a class="card card-link" href="./issues.html">
+        <div class="card-kicker">TRACKER</div>
+        <div class="card-title">Issue &amp; Resolution Tracker</div>
+        <div class="card-desc" id="desc-issues">View open and resolved engineering items.</div>
+      </a>
+      <a class="card card-link" href="./telemetry.html">
+        <div class="card-kicker">DASHBOARD</div>
+        <div class="card-title">Compact Telemetry</div>
+        <div class="card-desc" id="desc-telemetry">Resolution ratio, open severity, and area breakdown.</div>
+      </a>
+      <a class="card card-link" href="./logs.html">
+        <div class="card-kicker">DEVLOG</div>
+        <div class="card-title">Timestamped Progress Log</div>
+        <div class="card-desc" id="desc-logs">Chronological commit and milestone history.</div>
+      </a>
+      <div class="card">
+        <div class="card-kicker">FUTURE DOCS</div>
+        <div class="card-title">Architecture &amp; Runbooks</div>
+        <div class="card-desc">Add new standalone pages under docs/devdox/ and link them here.</div>
+      </div>
+    </div>
+  </div>
+  <script type="module">
+    import { requireSession } from "./devdox-core.js";
+    const data = requireSession("index.html");
+    if (data) {
+      const open = data.issues.filter((i) => i.status === "OPEN").length;
+      const resolved = data.issues.filter((i) => i.status === "RESOLVED").length;
+      const latest = data.logs[0];
+      document.getElementById("hub-summary").textContent =
+        `${resolved}/${data.issues.length} issues resolved · ${open} open · ${data.logs.length} log entries.`;
+      document.getElementById("desc-issues").textContent = `${open} open, ${resolved} resolved.`;
+      if (latest) {
+        document.getElementById("desc-logs").textContent = `Latest: ${latest.formattedTime} — ${latest.title}`;
+      }
+    }
+  </script>
+</body>
+</html>

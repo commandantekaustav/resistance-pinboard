@@ -1,0 +1,3 @@
+#!/bin/sh
+# Automatically append a zero-token progress-log entry (and resolve any referenced ATS-XXX issues)
+node scripts/doc-sync.mjs sync-commit HEAD >/dev/null 2>&1 || true
