@@ -49,6 +49,7 @@ data class CustomRole(
     val baseTier: String = ProjectRole.EDITOR.name,
     val canEditTasks: Boolean = true,
     val canDeleteAnyTask: Boolean = false,
+    val canManageAllTasks: Boolean = false,
     val canManageFiles: Boolean = true,
     val canManageOps: Boolean = false,
     val canManageMembers: Boolean = false,
@@ -66,6 +67,7 @@ data class CustomRole(
         "baseTier" to tier.name,
         "canEditTasks" to canEditTasks,
         "canDeleteAnyTask" to canDeleteAnyTask,
+        "canManageAllTasks" to canManageAllTasks,
         "canManageFiles" to canManageFiles,
         "canManageOps" to canManageOps,
         "canManageMembers" to canManageMembers,
@@ -84,6 +86,7 @@ data class CustomRole(
                 baseTier = ProjectRole.OWNER.name,
                 canEditTasks = true,
                 canDeleteAnyTask = true,
+                canManageAllTasks = true,
                 canManageFiles = true,
                 canManageOps = true,
                 canManageMembers = true,
@@ -99,6 +102,7 @@ data class CustomRole(
                 baseTier = ProjectRole.ADMIN.name,
                 canEditTasks = true,
                 canDeleteAnyTask = true,
+                canManageAllTasks = true,
                 canManageFiles = true,
                 canManageOps = true,
                 canManageMembers = true,
@@ -114,6 +118,7 @@ data class CustomRole(
                 baseTier = ProjectRole.EDITOR.name,
                 canEditTasks = true,
                 canDeleteAnyTask = true,
+                canManageAllTasks = true,
                 canManageFiles = true,
                 canManageOps = true,
                 canManageMembers = true,
@@ -129,6 +134,7 @@ data class CustomRole(
                 baseTier = ProjectRole.EDITOR.name,
                 canEditTasks = true,
                 canDeleteAnyTask = false,
+                canManageAllTasks = false,
                 canManageFiles = true,
                 canManageOps = false,
                 canManageMembers = false,
@@ -144,6 +150,7 @@ data class CustomRole(
                 baseTier = ProjectRole.VIEWER.name,
                 canEditTasks = false,
                 canDeleteAnyTask = false,
+                canManageAllTasks = false,
                 canManageFiles = false,
                 canManageOps = false,
                 canManageMembers = false,
@@ -281,6 +288,25 @@ data class UserProfile(
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
 
+/**
+ * Denormalized authorization index written to the project document by Owner/Admin
+ * clients. Firestore rules use these fields to enforce rank without scanning the
+ * customRoles list on every request.
+ */
+data class ProjectAuthorizationIndex(
+    val memberRanks: Map<String, Int>,
+    val taskEditorUids: List<String>,
+    val taskManagerUids: List<String>,
+    val taskDeleterUids: List<String>
+) {
+    fun toFirestoreMap(): Map<String, Any> = mapOf(
+        "memberRanks" to memberRanks,
+        "taskEditorUids" to taskEditorUids,
+        "taskManagerUids" to taskManagerUids,
+        "taskDeleterUids" to taskDeleterUids
+    )
+}
+
 @Keep
 @IgnoreExtraProperties
 data class Project(
@@ -301,6 +327,12 @@ data class Project(
     val customRoles: List<CustomRole> = emptyList(),
     val memberRoleIds: Map<String, String> = emptyMap(),
     val reportsTo: Map<String, String> = emptyMap(),
+    // Denormalized authorization index. Owner/Admin clients keep this in sync so
+    // Firestore rules can enforce rank without scanning the customRoles list.
+    val memberRanks: Map<String, Int> = emptyMap(),
+    val taskEditorUids: List<String> = emptyList(),
+    val taskManagerUids: List<String> = emptyList(),
+    val taskDeleterUids: List<String> = emptyList(),
     val defaultJoinRoleId: String = ProjectRole.EDITOR.name,
     val cashReserveInr: Double = 0.0,
     val usdToInrRate: Double = 84.5,
@@ -364,11 +396,54 @@ data class Project(
         return rankFor(actorUid) >= rankFor(assigneeUid) || isSupervisorOf(actorUid, assigneeUid)
     }
 
+    /**
+     * Hierarchy-aware task edit/close check. Owners and Admins are unrestricted.
+     * Everyone else may modify a task they created, a task assigned to them, a
+     * report's task, or (with canManageAllTasks) any task at or below their rank.
+     */
+    fun canModifyTask(actorUid: String, task: SprintTask): Boolean {
+        if (actorUid.isBlank()) return false
+        if (actorUid == ownerId) return true
+        val actorRole = customRoleFor(actorUid)
+        if (actorRole.tier == ProjectRole.ADMIN) return true
+        if (!actorRole.canEditTasks || actorRole.tier == ProjectRole.VIEWER) return false
+        if (task.creatorId == actorUid || task.assigneeUid == actorUid) return true
+        // Direct supervisor of the creator or assignee (mirrors the Firestore rule).
+        if (reportsTo[task.creatorId] == actorUid || reportsTo[task.assigneeUid] == actorUid) return true
+        if (!actorRole.canManageAllTasks) return false
+        val actorRank = actorRole.rank
+        val creatorRank = if (task.creatorId.isBlank()) 0 else rankFor(task.creatorId)
+        val assigneeRank = if (task.assigneeUid.isBlank()) 0 else rankFor(task.assigneeUid)
+        return actorRank >= creatorRank && actorRank >= assigneeRank
+    }
+
     fun canDeleteTask(actorUid: String, taskCreatorUid: String): Boolean {
         if (actorUid == ownerId || actorUid == taskCreatorUid) return true
         val actorRole = customRoleFor(actorUid)
+        if (actorRole.tier == ProjectRole.ADMIN) return true
         if (!actorRole.canDeleteAnyTask) return false
         return rankFor(actorUid) >= rankFor(taskCreatorUid) || isSupervisorOf(actorUid, taskCreatorUid)
+    }
+
+    fun authorizationIndex(): ProjectAuthorizationIndex {
+        val ranks = linkedMapOf<String, Int>()
+        val editors = linkedSetOf<String>()
+        val managers = linkedSetOf<String>()
+        val deleters = linkedSetOf<String>()
+        memberUids.forEach { uid ->
+            val role = customRoleFor(uid)
+            ranks[uid] = role.rank
+            val unrestricted = uid == ownerId || role.tier == ProjectRole.ADMIN
+            if (unrestricted || (role.canEditTasks && role.tier != ProjectRole.VIEWER)) editors += uid
+            if (unrestricted || role.canManageAllTasks) managers += uid
+            if (unrestricted || role.canDeleteAnyTask) deleters += uid
+        }
+        return ProjectAuthorizationIndex(
+            memberRanks = ranks,
+            taskEditorUids = editors.toList(),
+            taskManagerUids = managers.toList(),
+            taskDeleterUids = deleters.toList()
+        )
     }
 
     fun defaultJoinRole(): CustomRole {

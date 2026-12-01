@@ -44,6 +44,70 @@ service cloud.firestore {
              (get(/databases/$(database)/documents/projects/$(projectId)).data.roles[request.auth.uid] in allowedRoles);
     }
 
+    // --- Project Membership & Hierarchy Helpers ---
+    function projectData(projectId) {
+      return get(/databases/$(database)/documents/projects/$(projectId)).data;
+    }
+
+    function isProjectMember(projectId) {
+      return isSignedIn() &&
+             exists(/databases/$(database)/documents/projects/$(projectId)) &&
+             request.auth.uid in projectData(projectId).memberUids;
+    }
+
+    function isProjectAdmin(projectId) {
+      return isProjectMember(projectId) &&
+             request.auth.uid in projectData(projectId).roles &&
+             projectData(projectId).roles[request.auth.uid] in ['OWNER', 'ADMIN'];
+    }
+
+    function isProjectEditor(projectId) {
+      return isProjectMember(projectId) &&
+             request.auth.uid in projectData(projectId).roles &&
+             projectData(projectId).roles[request.auth.uid] in ['OWNER', 'ADMIN', 'EDITOR'];
+    }
+
+    function memberRank(projectId, uid) {
+      return ('memberRanks' in projectData(projectId)) &&
+             (uid in projectData(projectId).memberRanks)
+        ? projectData(projectId).memberRanks[uid] : 0;
+    }
+
+    function hasTaskManagerFlag(projectId) {
+      return ('taskManagerUids' in projectData(projectId)) &&
+             (request.auth.uid in projectData(projectId).taskManagerUids);
+    }
+
+    function hasTaskDeleteFlag(projectId) {
+      return ('taskDeleterUids' in projectData(projectId)) &&
+             (request.auth.uid in projectData(projectId).taskDeleterUids);
+    }
+
+    function isDirectSupervisor(projectId, taskData) {
+      return ('reportsTo' in projectData(projectId)) && (
+        (taskData.creatorId in projectData(projectId).reportsTo &&
+         projectData(projectId).reportsTo[taskData.creatorId] == request.auth.uid) ||
+        (taskData.assigneeUid in projectData(projectId).reportsTo &&
+         projectData(projectId).reportsTo[taskData.assigneeUid] == request.auth.uid)
+      );
+    }
+
+    // Owners/Admins are unrestricted. Everyone else may change a task they
+    // created, are assigned to, directly supervise, or (with the custom
+    // canManageAllTasks permission) any task at or below their rank.
+    function canModifyTask(projectId, taskData) {
+      return isProjectAdmin(projectId) || (
+        isProjectEditor(projectId) && (
+          taskData.creatorId == request.auth.uid ||
+          taskData.assigneeUid == request.auth.uid ||
+          isDirectSupervisor(projectId, taskData) ||
+          (hasTaskManagerFlag(projectId) &&
+           memberRank(projectId, request.auth.uid) >= memberRank(projectId, taskData.creatorId) &&
+           memberRank(projectId, request.auth.uid) >= memberRank(projectId, taskData.assigneeUid))
+        )
+      );
+    }
+
     // --- Entity Validation Blueprints ---
     function isValidUserProfile(data) {
       return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
@@ -59,7 +123,11 @@ service cloud.firestore {
              data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
              data.projectName is string && data.projectName.size() >= 1 && data.projectName.size() <= 80 &&
              (!('defaultRoleId' in data) || (data.defaultRoleId is string && data.defaultRoleId.size() >= 1 && data.defaultRoleId.size() <= 64)) &&
-             (!('defaultBaseTier' in data) || (data.defaultBaseTier in ['EDITOR', 'VIEWER']));
+             (!('defaultBaseTier' in data) || (data.defaultBaseTier in ['EDITOR', 'VIEWER'])) &&
+             (!('defaultRank' in data) || (data.defaultRank is int && data.defaultRank >= 1 && data.defaultRank <= 100)) &&
+             (!('defaultCanEditTasks' in data) || data.defaultCanEditTasks is bool) &&
+             (!('defaultCanManageAllTasks' in data) || data.defaultCanManageAllTasks is bool) &&
+             (!('defaultCanDeleteAnyTask' in data) || data.defaultCanDeleteAnyTask is bool);
     }
 
     function isValidProject(data) {
@@ -80,6 +148,10 @@ service cloud.firestore {
              (!('customRoles' in data) || (data.customRoles is list && data.customRoles.size() <= 20)) &&
              (!('memberRoleIds' in data) || (data.memberRoleIds is map && data.memberRoleIds.size() <= 25)) &&
              (!('reportsTo' in data) || (data.reportsTo is map && data.reportsTo.size() <= 25)) &&
+             (!('memberRanks' in data) || (data.memberRanks is map && data.memberRanks.size() <= 25)) &&
+             (!('taskEditorUids' in data) || (data.taskEditorUids is list && data.taskEditorUids.size() <= 25)) &&
+             (!('taskManagerUids' in data) || (data.taskManagerUids is list && data.taskManagerUids.size() <= 25)) &&
+             (!('taskDeleterUids' in data) || (data.taskDeleterUids is list && data.taskDeleterUids.size() <= 25)) &&
              (!('defaultJoinRoleId' in data) || (data.defaultJoinRoleId is string && data.defaultJoinRoleId.size() >= 1 && data.defaultJoinRoleId.size() <= 64)) &&
              (!('cashReserveInr' in data) || (data.cashReserveInr is number && data.cashReserveInr >= 0)) &&
              (!('usdToInrRate' in data) || (data.usdToInrRate is number && data.usdToInrRate > 0 && data.usdToInrRate <= 500)) &&
@@ -206,7 +278,7 @@ service cloud.firestore {
                        isValidInviteCode(inviteCode) &&
                        isValidProjectInvite(incoming()) &&
                        incoming().keys().hasAll(['projectId', 'ownerId', 'projectName', 'createdAt']) &&
-                       incoming().keys().hasOnly(['projectId', 'ownerId', 'projectName', 'defaultRoleId', 'defaultBaseTier', 'createdAt']) &&
+                       incoming().keys().hasOnly(['projectId', 'ownerId', 'projectName', 'defaultRoleId', 'defaultBaseTier', 'defaultRank', 'defaultCanEditTasks', 'defaultCanManageAllTasks', 'defaultCanDeleteAnyTask', 'createdAt']) &&
                        isValidTimestamp(incoming().createdAt) &&
                        exists(/databases/$(database)/documents/projects/$(incoming().projectId)) &&
                        (
@@ -221,7 +293,7 @@ service cloud.firestore {
                        incoming().projectId == existing().projectId &&
                        incoming().ownerId == existing().ownerId &&
                        incoming().createdAt == existing().createdAt &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['projectName', 'defaultRoleId', 'defaultBaseTier']) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['projectName', 'defaultRoleId', 'defaultBaseTier', 'defaultRank', 'defaultCanEditTasks', 'defaultCanManageAllTasks', 'defaultCanDeleteAnyTask']) &&
                        isProjectRole(existing().projectId, ['OWNER', 'ADMIN']);
 
       allow delete: if isSignedIn() && isValidInviteCode(inviteCode) &&
@@ -242,7 +314,7 @@ service cloud.firestore {
                        incoming().roles[request.auth.uid] == 'OWNER' &&
                        incoming().memberNames.keys().hasOnly([request.auth.uid]) &&
                        incoming().keys().hasAll(['ownerId', 'name', 'description', 'sprintName', 'sprintDeadlineMs', 'githubOwner', 'githubRepo', 'inviteCode', 'webhookUrl', 'memberUids', 'roles', 'memberNames', 'milestoneEmails', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['ownerId', 'name', 'description', 'sprintName', 'sprintDeadlineMs', 'githubOwner', 'githubRepo', 'inviteCode', 'webhookUrl', 'memberUids', 'roles', 'memberNames', 'milestoneEmails', 'customRoles', 'memberRoleIds', 'reportsTo', 'defaultJoinRoleId', 'cashReserveInr', 'usdToInrRate', 'shippedMomentumCount', 'activeFocusSessions', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['ownerId', 'name', 'description', 'sprintName', 'sprintDeadlineMs', 'githubOwner', 'githubRepo', 'inviteCode', 'webhookUrl', 'memberUids', 'roles', 'memberNames', 'milestoneEmails', 'customRoles', 'memberRoleIds', 'reportsTo', 'memberRanks', 'taskEditorUids', 'taskManagerUids', 'taskDeleterUids', 'defaultJoinRoleId', 'cashReserveInr', 'usdToInrRate', 'shippedMomentumCount', 'activeFocusSessions', 'createdAt', 'updatedAt']) &&
                        isValidTimestamp(incoming().createdAt) &&
                        isValidTimestamp(incoming().updatedAt);
 
@@ -272,7 +344,7 @@ service cloud.firestore {
                            incoming().inviteCode == existing().inviteCode &&
                            (existing().ownerId in incoming().memberUids) &&
                            incoming().roles[existing().ownerId] == 'OWNER' &&
-                           incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'roles', 'memberNames', 'customRoles', 'memberRoleIds', 'reportsTo', 'defaultJoinRoleId', 'updatedAt'])
+                           incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'roles', 'memberNames', 'customRoles', 'memberRoleIds', 'reportsTo', 'memberRanks', 'taskEditorUids', 'taskManagerUids', 'taskDeleterUids', 'defaultJoinRoleId', 'updatedAt'])
                          ) ||
                          // Action 3: Teammate self-joins using a valid inviteCode (strictly EDITOR or VIEWER base tier, zero privilege escalation)
                          (
@@ -321,20 +393,25 @@ service cloud.firestore {
 
       // --- 4. Project Tasks & Milestones ---
       match /tasks/{taskId} {
-        allow get: if isSignedIn() && isValidId(projectId) && isValidId(taskId) && request.auth.uid in existing().memberUids;
-        allow list: if isSignedIn() && request.auth.uid in existing().memberUids;
+        allow get: if isSignedIn() && isValidId(projectId) && isValidId(taskId) && isProjectMember(projectId);
+        allow list: if isSignedIn() && isValidId(projectId) && isProjectMember(projectId);
 
         allow create: if isSignedIn() &&
                          isValidId(projectId) &&
                          isValidId(taskId) &&
                          isValidTask(incoming(), projectId) &&
                          incoming().creatorId == request.auth.uid &&
-                         request.auth.uid in incoming().memberUids &&
+                         isProjectMember(projectId) &&
+                         isProjectEditor(projectId) &&
+                         (
+                           incoming().assigneeUid == request.auth.uid ||
+                           isProjectAdmin(projectId) ||
+                           memberRank(projectId, incoming().assigneeUid) <= memberRank(projectId, request.auth.uid)
+                         ) &&
                          incoming().keys().hasAll(['projectId', 'creatorId', 'title', 'description', 'status', 'priority', 'assigneeUid', 'assigneeName', 'dueDateMs', 'estimateMinutes', 'milestone', 'focused', 'substeps', 'completedSubsteps', 'githubIssueNumber', 'memberUids', 'createdAt', 'updatedAt']) &&
                          incoming().keys().hasOnly(['projectId', 'creatorId', 'title', 'description', 'status', 'priority', 'energyLevel', 'ifStuckPlan', 'assigneeUid', 'assigneeName', 'dueDateMs', 'estimateMinutes', 'milestone', 'focused', 'substeps', 'completedSubsteps', 'githubIssueNumber', 'memberUids', 'createdAt', 'updatedAt']) &&
                          isValidTimestamp(incoming().createdAt) &&
-                         isValidTimestamp(incoming().updatedAt) &&
-                         isProjectRole(projectId, ['OWNER', 'ADMIN', 'EDITOR']);
+                         isValidTimestamp(incoming().updatedAt);
 
         allow update: if isSignedIn() &&
                          isValidId(projectId) &&
@@ -343,25 +420,28 @@ service cloud.firestore {
                          incoming().projectId == existing().projectId &&
                          incoming().creatorId == existing().creatorId &&
                          incoming().createdAt == existing().createdAt &&
-                         isValidTimestamp(incoming().updatedAt) && (
+                         isValidTimestamp(incoming().updatedAt) &&
+                         canModifyTask(projectId, existing()) && (
                            // Tier 1: OWNER / ADMIN full task update + membership sync
                            (
-                             isProjectRole(projectId, ['OWNER', 'ADMIN']) &&
+                             isProjectAdmin(projectId) &&
                              incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'status', 'priority', 'energyLevel', 'ifStuckPlan', 'assigneeUid', 'assigneeName', 'dueDateMs', 'estimateMinutes', 'milestone', 'focused', 'substeps', 'completedSubsteps', 'githubIssueNumber', 'memberUids', 'updatedAt'])
                            ) ||
-                           // Tier 2: EDITOR task workflow & focus updates (cannot alter memberUids)
+                           // Tier 2: Creator / assignee / supervisor / task manager workflow updates (cannot alter memberUids)
                            (
-                             isProjectRole(projectId, ['EDITOR']) &&
-                             incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'status', 'priority', 'energyLevel', 'ifStuckPlan', 'assigneeUid', 'assigneeName', 'dueDateMs', 'estimateMinutes', 'milestone', 'focused', 'substeps', 'completedSubsteps', 'updatedAt'])
+                             isProjectEditor(projectId) &&
+                             incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'status', 'priority', 'energyLevel', 'ifStuckPlan', 'assigneeUid', 'assigneeName', 'dueDateMs', 'estimateMinutes', 'milestone', 'focused', 'substeps', 'completedSubsteps', 'githubIssueNumber', 'updatedAt'])
                            )
                          );
 
         allow delete: if isSignedIn() &&
                          isValidId(projectId) &&
                          isValidId(taskId) && (
-                           isProjectRole(projectId, ['OWNER', 'ADMIN']) ||
-                           (existing().creatorId == request.auth.uid && isProjectRole(projectId, ['EDITOR'])) ||
-                           isProjectRole(projectId, ['EDITOR'])
+                           isProjectAdmin(projectId) ||
+                           (isProjectEditor(projectId) && existing().creatorId == request.auth.uid) ||
+                           (isProjectEditor(projectId) &&
+                            hasTaskDeleteFlag(projectId) &&
+                            memberRank(projectId, request.auth.uid) >= memberRank(projectId, existing().creatorId))
                          );
       }
 

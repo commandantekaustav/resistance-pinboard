@@ -77,6 +77,7 @@ data class RoleCapabilities(
     val rank: Int = ProjectRole.VIEWER.defaultRank,
     val canEditContent: Boolean = false,
     val canDeleteAnyTask: Boolean = false,
+    val canManageAllTasks: Boolean = false,
     val canManageFiles: Boolean = false,
     val canManageOps: Boolean = false,
     val canManageMembers: Boolean = false,
@@ -146,6 +147,7 @@ class ClearSprintViewModel(
                 rank = customRole.rank,
                 canEditContent = isOwner || (customRole.canEditTasks && role != ProjectRole.VIEWER),
                 canDeleteAnyTask = isOwner || customRole.canDeleteAnyTask,
+                canManageAllTasks = isOwner || (customRole.canManageAllTasks && role != ProjectRole.VIEWER),
                 canManageFiles = isOwner || (customRole.canManageFiles && role != ProjectRole.VIEWER),
                 canManageOps = isOwner || (customRole.canManageOps && role != ProjectRole.VIEWER),
                 canManageMembers = isOwner || (isAdminOrOwner && customRole.canManageMembers),
@@ -673,6 +675,10 @@ class ClearSprintViewModel(
             _statusBanner.value = "Read-only role cannot update tasks."
             return
         }
+        if (!project.canModifyTask(currentUserId, task)) {
+            _statusBanner.value = "You can only update tasks you own, are assigned to, or supervise."
+            return
+        }
         viewModelScope.launch {
             val updates = mutableMapOf<String, Any>("status" to newStatus.name)
             if (newStatus == TaskStatus.DONE && task.focused) {
@@ -700,6 +706,7 @@ class ClearSprintViewModel(
     fun toggleSubstep(task: SprintTask, step: String) {
         val project = activeProject.value ?: return
         if (!capabilities.value.canEditContent) return
+        if (!project.canModifyTask(currentUserId, task)) return
         val updated = task.completedSubsteps.toMutableList()
         val checkingOff = step !in updated
         if (!checkingOff) updated.remove(step) else updated.add(step)
@@ -724,6 +731,7 @@ class ClearSprintViewModel(
     fun pinFocusTask(task: SprintTask) {
         val project = activeProject.value ?: return
         if (!capabilities.value.canEditContent) return
+        if (!project.canModifyTask(currentUserId, task)) return
         val currentTasks = (tasksState.value as? UiState.Success)?.data.orEmpty()
         viewModelScope.launch {
             currentTasks.filter { it.focused && it.id != task.id }.forEach { other ->

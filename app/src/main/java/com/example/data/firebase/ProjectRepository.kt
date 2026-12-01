@@ -30,6 +30,7 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.emitAll
@@ -191,6 +192,7 @@ class ProjectRepository(
             val defaultRole = CustomRole.forBaseRole(ProjectRole.EDITOR)
 
             val projectRef = db.collection("projects").document()
+            val inviteRef = db.collection("project_invites").document(inviteCode)
             docPath = projectRef.path
 
             val projectPayload = mapOf(
@@ -208,6 +210,10 @@ class ProjectRepository(
                 "memberRoleIds" to mapOf(uid to ProjectRole.OWNER.name),
                 "customRoles" to CustomRole.defaultRoles().map { it.toFirestoreMap() },
                 "reportsTo" to emptyMap<String, String>(),
+                "memberRanks" to mapOf(uid to ProjectRole.OWNER.defaultRank),
+                "taskEditorUids" to listOf(uid),
+                "taskManagerUids" to listOf(uid),
+                "taskDeleterUids" to listOf(uid),
                 "defaultJoinRoleId" to defaultRole.id,
                 "cashReserveInr" to 0.0,
                 "usdToInrRate" to 84.5,
@@ -218,20 +224,40 @@ class ProjectRepository(
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
+            val invitePayload = mapOf(
+                "projectId" to projectRef.id,
+                "ownerId" to uid,
+                "projectName" to cleanName,
+                "defaultRoleId" to defaultRole.id,
+                "defaultBaseTier" to defaultRole.tier.name,
+                "defaultRank" to defaultRole.rank,
+                "defaultCanEditTasks" to defaultRole.canEditTasks,
+                "defaultCanManageAllTasks" to defaultRole.canManageAllTasks,
+                "defaultCanDeleteAnyTask" to defaultRole.canDeleteAnyTask,
+                "createdAt" to FieldValue.serverTimestamp()
+            )
+
+            // Firestore rules require the project document to exist before the
+            // invite lookup is created, so write the project first and then the
+            // invite. If the invite write is interrupted, ensureProjectInviteSynced()
+            // repairs it the next time an Owner/Admin opens the workspace.
             projectRef.set(projectPayload).await()
 
-            val invitePath = "project_invites/$inviteCode"
-            docPath = invitePath
-            db.collection("project_invites").document(inviteCode).set(
-                mapOf(
-                    "projectId" to projectRef.id,
-                    "ownerId" to uid,
-                    "projectName" to cleanName,
-                    "defaultRoleId" to defaultRole.id,
-                    "defaultBaseTier" to defaultRole.tier.name,
-                    "createdAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
+            docPath = "project_invites/$inviteCode"
+            var inviteError: Exception? = null
+            for (attempt in 0 until 2) {
+                try {
+                    inviteRef.set(invitePayload).await()
+                    inviteError = null
+                    break
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    inviteError = e
+                    if (attempt == 0) delay(300)
+                }
+            }
+            inviteError?.let { throw it }
 
             Result.success(projectRef.id)
         } catch (e: CancellationException) {
@@ -242,50 +268,70 @@ class ProjectRepository(
         }
     }
 
-    suspend fun ensureProjectInviteSynced(project: Project) {
-        val uid = auth.currentUser?.uid ?: return
+    suspend fun ensureProjectInviteSynced(project: Project): Result<Unit> {
+        val uid = auth.currentUser?.uid ?: return Result.success(Unit)
         val role = project.roleFor(uid)
-        if (role != ProjectRole.OWNER && role != ProjectRole.ADMIN) return
+        if (role != ProjectRole.OWNER && role != ProjectRole.ADMIN) return Result.success(Unit)
         val code = normalizeInviteCode(project.inviteCode)
-        if (!code.matches(Regex("^[A-Z0-9]{6,12}$"))) return
+        if (!code.matches(Regex("^[A-Z0-9]{6,12}$"))) {
+            return Result.failure(IllegalStateException("Workspace invite code is invalid. Refresh it from the Team tab."))
+        }
 
         val inviteRef = db.collection("project_invites").document(code)
         val defaultJoinRole = project.defaultJoinRole()
-        try {
+        val invitePayload = mapOf(
+            "projectId" to project.id,
+            "ownerId" to project.ownerId,
+            "projectName" to project.name.take(80),
+            "defaultRoleId" to defaultJoinRole.id,
+            "defaultBaseTier" to defaultJoinRole.tier.name,
+            "defaultRank" to defaultJoinRole.rank,
+            "defaultCanEditTasks" to defaultJoinRole.canEditTasks,
+            "defaultCanManageAllTasks" to defaultJoinRole.canManageAllTasks,
+            "defaultCanDeleteAnyTask" to defaultJoinRole.canDeleteAnyTask,
+            "createdAt" to FieldValue.serverTimestamp()
+        )
+        return try {
             val snap = inviteRef.get().await()
             if (!snap.exists()) {
-                inviteRef.set(
-                    mapOf(
-                        "projectId" to project.id,
-                        "ownerId" to project.ownerId,
-                        "projectName" to project.name.take(80),
-                        "defaultRoleId" to defaultJoinRole.id,
-                        "defaultBaseTier" to defaultJoinRole.tier.name,
-                        "createdAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
+                inviteRef.set(invitePayload).await()
             } else {
-                val existingRoleId = snap.getString("defaultRoleId")
-                val existingBaseTier = snap.getString("defaultBaseTier")
-                val existingName = snap.getString("projectName")
-                if (existingRoleId != defaultJoinRole.id ||
-                    existingBaseTier != defaultJoinRole.tier.name ||
-                    existingName != project.name.take(80)
-                ) {
-                    inviteRef.update(
-                        mapOf(
-                            "projectName" to project.name.take(80),
-                            "defaultRoleId" to defaultJoinRole.id,
-                            "defaultBaseTier" to defaultJoinRole.tier.name
-                        )
-                    ).await()
+                val needsUpdate = snap.getString("defaultRoleId") != defaultJoinRole.id ||
+                    snap.getString("defaultBaseTier") != defaultJoinRole.tier.name ||
+                    snap.getString("projectName") != project.name.take(80) ||
+                    snap.getLong("defaultRank")?.toInt() != defaultJoinRole.rank ||
+                    snap.getBoolean("defaultCanEditTasks") != defaultJoinRole.canEditTasks ||
+                    snap.getBoolean("defaultCanManageAllTasks") != defaultJoinRole.canManageAllTasks ||
+                    snap.getBoolean("defaultCanDeleteAnyTask") != defaultJoinRole.canDeleteAnyTask
+                if (needsUpdate) {
+                    inviteRef.update(invitePayload - "createdAt").await()
                 }
             }
+            backfillAuthorizationIndex(project)
+            Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.WRITE, "project_invites/$code")
+            Result.failure(e)
         }
+    }
+
+    /**
+     * Rebuilds the denormalized rank/permission index on the project document.
+     * Safe to call repeatedly; no-op when the index already matches.
+     */
+    suspend fun backfillAuthorizationIndex(project: Project) {
+        val index = project.authorizationIndex()
+        val ranksMatch = project.memberRanks == index.memberRanks
+        val editorsMatch = project.taskEditorUids.toSet() == index.taskEditorUids.toSet()
+        val managersMatch = project.taskManagerUids.toSet() == index.taskManagerUids.toSet()
+        val deletersMatch = project.taskDeleterUids.toSet() == index.taskDeleterUids.toSet()
+        if (ranksMatch && editorsMatch && managersMatch && deletersMatch) return
+
+        val payload = index.toFirestoreMap().toMutableMap()
+        payload["updatedAt"] = FieldValue.serverTimestamp()
+        db.collection("projects").document(project.id).update(payload).await()
     }
 
     suspend fun regenerateInviteCode(project: Project): Result<String> {
@@ -296,29 +342,35 @@ class ProjectRepository(
             val newCode = generateInviteCode()
             val defaultJoinRole = project.defaultJoinRole()
 
-            db.collection("projects").document(project.id).update(
+            val newInviteRef = db.collection("project_invites").document(newCode)
+            val batch = db.batch()
+            batch.update(
+                db.collection("projects").document(project.id),
                 mapOf(
                     "inviteCode" to newCode,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
-            ).await()
-
-            db.collection("project_invites").document(newCode).set(
+            )
+            batch.set(
+                newInviteRef,
                 mapOf(
                     "projectId" to project.id,
                     "ownerId" to project.ownerId,
                     "projectName" to project.name.take(80),
                     "defaultRoleId" to defaultJoinRole.id,
                     "defaultBaseTier" to defaultJoinRole.tier.name,
+                    "defaultRank" to defaultJoinRole.rank,
+                    "defaultCanEditTasks" to defaultJoinRole.canEditTasks,
+                    "defaultCanManageAllTasks" to defaultJoinRole.canManageAllTasks,
+                    "defaultCanDeleteAnyTask" to defaultJoinRole.canDeleteAnyTask,
                     "createdAt" to FieldValue.serverTimestamp()
                 )
-            ).await()
-
+            )
             if (oldCode.matches(Regex("^[A-Z0-9]{6,12}$")) && oldCode != newCode) {
-                runCatching {
-                    db.collection("project_invites").document(oldCode).delete().await()
-                }
+                batch.delete(db.collection("project_invites").document(oldCode))
             }
+            // Atomic: never leave the workspace pointing at a code with no lookup doc.
+            batch.commit().await()
             Result.success(newCode)
         } catch (e: CancellationException) {
             throw e
@@ -746,7 +798,6 @@ class ProjectRepository(
         val path = "projects/$projectId/tasks"
         emitAll(
             db.collection("projects").document(projectId).collection("tasks")
-                .whereArrayContains("memberUids", userId)
                 .snapshots()
                 .map { snapshot ->
                     snapshot.toObjects(SprintTask::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
@@ -871,7 +922,6 @@ class ProjectRepository(
         val path = "projects/$projectId/files"
         emitAll(
             db.collection("projects").document(projectId).collection("files")
-                .whereArrayContains("memberUids", userId)
                 .snapshots()
                 .map { snapshot ->
                     snapshot.toObjects(ProjectFile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
@@ -953,7 +1003,6 @@ class ProjectRepository(
         val path = "projects/$projectId/ledger"
         emitAll(
             db.collection("projects").document(projectId).collection("ledger")
-                .whereArrayContains("memberUids", userId)
                 .snapshots()
                 .map { snapshot ->
                     snapshot.toObjects(LedgerEntry::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
@@ -1074,7 +1123,6 @@ class ProjectRepository(
         val path = "projects/$projectId/compliance"
         emitAll(
             db.collection("projects").document(projectId).collection("compliance")
-                .whereArrayContains("memberUids", userId)
                 .snapshots()
                 .map { snapshot ->
                     snapshot.toObjects(ComplianceItem::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
@@ -1226,7 +1274,6 @@ class ProjectRepository(
         val path = "projects/$projectId/brain_dumps"
         emitAll(
             db.collection("projects").document(projectId).collection("brain_dumps")
-                .whereArrayContains("memberUids", userId)
                 .snapshots()
                 .map { snapshot ->
                     snapshot.toObjects(BrainDumpItem::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
