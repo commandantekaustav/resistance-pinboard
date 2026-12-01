@@ -15,7 +15,7 @@ gradle testDebugUnitTest --tests "com.example.StartupOpsEngineTest.indianLakhAnd
 gradle connectedDebugAndroidTest                             # needs device/emulator
 ```
 
-CI (`.github/workflows/build-apk.yml`) runs `testDebugUnitTest` then `assembleDebug` on every push to `main` and publishes the APK to the `atisa-latest` GitHub Release.
+GitHub Actions CI is disabled (account billing lock; `.github/workflows/build-apk.yml` removed). Run `gradle testDebugUnitTest assembleDebug --stacktrace` locally and publish releases via `gh release create <tag> app/build/outputs/apk/debug/app-debug.apk`.
 
 ## Fresh-clone setup gotchas
 
