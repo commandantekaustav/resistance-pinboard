@@ -335,6 +335,7 @@ private fun AuthenticatedWorkspace(
                             AppDestination.FOCUS -> FocusDashboardScreen(
                                 project = activeProject,
                                 tasks = tasks,
+                                currentUserId = currentUserId,
                                 forecast = sprintForecast,
                                 opsSummary = startupOpsSummary,
                                 untriagedBrainDumpCount = brainDumps.size,

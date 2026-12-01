@@ -675,8 +675,8 @@ class ClearSprintViewModel(
             _statusBanner.value = "Read-only role cannot update tasks."
             return
         }
-        if (!project.canModifyTask(currentUserId, task)) {
-            _statusBanner.value = "You can only update tasks you own, are assigned to, or supervise."
+        if (!project.canCompleteTask(currentUserId, task)) {
+            _statusBanner.value = "Only the assigned member or Workspace Owner can complete this task."
             return
         }
         viewModelScope.launch {

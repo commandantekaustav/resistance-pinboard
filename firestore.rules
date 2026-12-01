@@ -108,6 +108,14 @@ service cloud.firestore {
       );
     }
 
+    // Only the task's assignee or the workspace Owner may transition a task
+    // into or out of DONE (unassigned tasks fall back to canModifyTask).
+    function canCompleteTask(projectId, taskData) {
+      return projectData(projectId).ownerId == request.auth.uid ||
+             (taskData.assigneeUid != '' && taskData.assigneeUid == request.auth.uid) ||
+             (taskData.assigneeUid == '' && canModifyTask(projectId, taskData));
+    }
+
     // --- Entity Validation Blueprints ---
     function isValidUserProfile(data) {
       return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
@@ -421,7 +429,8 @@ service cloud.firestore {
                          incoming().creatorId == existing().creatorId &&
                          incoming().createdAt == existing().createdAt &&
                          isValidTimestamp(incoming().updatedAt) &&
-                         canModifyTask(projectId, existing()) && (
+                         canModifyTask(projectId, existing()) &&
+                         (!(incoming().status != existing().status && (incoming().status == 'DONE' || existing().status == 'DONE')) || canCompleteTask(projectId, existing())) && (
                            // Tier 1: OWNER / ADMIN full task update + membership sync
                            (
                              isProjectAdmin(projectId) &&

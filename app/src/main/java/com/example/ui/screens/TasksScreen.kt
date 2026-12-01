@@ -63,6 +63,7 @@ import com.example.data.model.Project
 import com.example.data.model.SprintTask
 import com.example.data.model.TaskPriority
 import com.example.data.model.TaskStatus
+import com.example.data.model.canCompleteTask
 import com.example.ui.theme.AtisaHairlineCard
 import com.example.viewmodel.RoleCapabilities
 
@@ -206,11 +207,13 @@ fun TasksScreen(
                 }
             } else {
                 items(filtered, key = { it.id }) { task ->
+                    val canComplete = project.canCompleteTask(currentUserId, task)
                     TaskItemCard(
                         task = task,
                         expanded = expandedTaskId == task.id,
                         deadlineLabel = formatDeadline(task.dueDateMs),
                         canEdit = capabilities.canEditContent,
+                        canComplete = canComplete,
                         canDelete = capabilities.canEditContent && project.canDeleteTask(currentUserId, task.creatorId),
                         onToggleExpand = {
                             expandedTaskId = if (expandedTaskId == task.id) null else task.id
@@ -311,6 +314,7 @@ private fun TaskItemCard(
     expanded: Boolean,
     deadlineLabel: String,
     canEdit: Boolean,
+    canComplete: Boolean,
     canDelete: Boolean,
     onToggleExpand: () -> Unit,
     onCycleStatus: () -> Unit,
@@ -347,7 +351,7 @@ private fun TaskItemCard(
             ) {
                 IconButton(
                     onClick = onCycleStatus,
-                    enabled = canEdit,
+                    enabled = canEdit && canComplete,
                     modifier = Modifier.minimumInteractiveComponentSize()
                 ) {
                     val icon = when (task.taskStatus) {
@@ -404,6 +408,13 @@ private fun TaskItemCard(
                                 color = MaterialTheme.colorScheme.tertiary
                             )
                         }
+                    }
+                    if (canEdit && !canComplete) {
+                        Text(
+                            text = "Only the assignee or Owner can complete this",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
 

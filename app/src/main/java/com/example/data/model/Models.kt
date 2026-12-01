@@ -176,6 +176,16 @@ enum class TaskStatus(val label: String) {
     }
 }
 
+// Permission helper for task completion
+fun Project.canCompleteTask(actorUid: String, task: SprintTask): Boolean {
+    // Owner can always complete any task
+    if (actorUid == ownerId) return true
+    // If task has an assignee, only that assignee can complete
+    if (task.assigneeUid.isNotBlank()) return actorUid == task.assigneeUid
+    // Unassigned tasks: any member with edit rights can complete (reuse existing helper)
+    return canModifyTask(actorUid, task)
+}
+
 enum class TaskPriority(val label: String) {
     LOW("Calm"),
     MEDIUM("Normal"),

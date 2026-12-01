@@ -77,6 +77,7 @@ import com.example.data.model.EnergyLevel
 import com.example.data.model.Project
 import com.example.data.model.SprintTask
 import com.example.data.model.TaskStatus
+import com.example.data.model.canCompleteTask
 import com.example.domain.SprintForecast
 import com.example.domain.StartupOpsEngine
 import com.example.domain.StartupOpsSummary
@@ -92,6 +93,7 @@ import java.util.Locale
 fun FocusDashboardScreen(
     project: Project?,
     tasks: List<SprintTask>,
+    currentUserId: String = "",
     forecast: SprintForecast,
     opsSummary: StartupOpsSummary,
     untriagedBrainDumpCount: Int,
@@ -245,6 +247,7 @@ fun FocusDashboardScreen(
                     focusTask = focusTask,
                     energyFilter = selectedEnergyFilter,
                     canEdit = capabilities.canEditContent,
+                    canCompleteFocusTask = focusTask != null && project.canCompleteTask(currentUserId, focusTask),
                     timerState = timerState,
                     formatDeadline = formatDeadline,
                     onToggleTimer = { onToggleTimer(focusTask?.title ?: "Sprint focus") },
@@ -310,6 +313,7 @@ fun FocusDashboardScreen(
                         task = task,
                         deadlineText = formatDeadline(task.dueDateMs),
                         canEdit = capabilities.canEditContent,
+                        canComplete = project.canCompleteTask(currentUserId, task),
                         onPinFocus = { onPinFocusTask(task) },
                         onMarkDone = { onCompleteTask(task) }
                     )
@@ -509,6 +513,7 @@ private fun FocusNowHeroCard(
     focusTask: SprintTask?,
     energyFilter: EnergyLevel?,
     canEdit: Boolean,
+    canCompleteFocusTask: Boolean,
     timerState: FocusTimerState,
     formatDeadline: (Long) -> String,
     onToggleTimer: () -> Unit,
@@ -795,6 +800,7 @@ private fun FocusNowHeroCard(
                     if (canEdit) {
                         FilledTonalButton(
                             onClick = { onCompleteTask(focusTask) },
+                            enabled = canCompleteFocusTask,
                             modifier = Modifier.height(46.dp).testTag("complete_focus_task_button")
                         ) {
                             Icon(Icons.Filled.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -941,6 +947,7 @@ private fun UpcomingTaskRow(
     task: SprintTask,
     deadlineText: String,
     canEdit: Boolean,
+    canComplete: Boolean,
     onPinFocus: () -> Unit,
     onMarkDone: () -> Unit
 ) {
@@ -961,7 +968,7 @@ private fun UpcomingTaskRow(
         ) {
             IconButton(
                 onClick = onMarkDone,
-                enabled = canEdit,
+                enabled = canEdit && canComplete,
                 modifier = Modifier.minimumInteractiveComponentSize()
             ) {
                 Icon(

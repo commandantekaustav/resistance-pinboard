@@ -281,8 +281,8 @@ test("RBAC enforcement: OWNER & EDITOR write tasks/files; VIEWER is strictly rea
       .set(validFilePayload("proj_rbac", OWNER_UID, allMembers))
   );
 
-  // EDITOR can create & update task status, but CANNOT alter memberUids or project settings
-  await assertSucceeds(
+  // Non-assignee EDITOR CANNOT mark another member's assigned task DONE (Issue #2)
+  await assertFails(
     editorDb
       .collection("projects")
       .doc("proj_rbac")
@@ -292,6 +292,39 @@ test("RBAC enforcement: OWNER & EDITOR write tasks/files; VIEWER is strictly rea
         status: "DONE",
         completedSubsteps: ["Configure cache", "Test airplane mode"],
         updatedAt: pastDate(300),
+      })
+  );
+
+  // EDITOR CAN create and complete their own assigned task, and OWNER CAN also complete it
+  await assertSucceeds(
+    editorDb
+      .collection("projects")
+      .doc("proj_rbac")
+      .collection("tasks")
+      .doc("task_editor_own")
+      .set(validTaskPayload("proj_rbac", EDITOR_UID, allMembers))
+  );
+  await assertSucceeds(
+    editorDb
+      .collection("projects")
+      .doc("proj_rbac")
+      .collection("tasks")
+      .doc("task_editor_own")
+      .update({
+        status: "DONE",
+        completedSubsteps: ["Configure cache", "Test airplane mode"],
+        updatedAt: pastDate(250),
+      })
+  );
+  await assertSucceeds(
+    ownerDb
+      .collection("projects")
+      .doc("proj_rbac")
+      .collection("tasks")
+      .doc("task_editor_own")
+      .update({
+        status: "TODO",
+        updatedAt: pastDate(220),
       })
   );
   await assertFails(
