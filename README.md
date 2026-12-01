@@ -4,6 +4,7 @@
 
 - **Product Website (English)**: https://commandantekaustav.github.io/resistance-pinboard/
 - **বাংলা সংস্করণ (Bengali Website)**: https://commandantekaustav.github.io/resistance-pinboard/bn/
+- **Team Engineering Hub (`devdox`, encrypted)**: https://commandantekaustav.github.io/resistance-pinboard/devdox/login.html
 - **Download Latest Android APK (`v1.1.0`)**: https://github.com/commandantekaustav/resistance-pinboard/releases/tag/atisa-v1.1.0
   - **Direct APK**: https://github.com/commandantekaustav/resistance-pinboard/releases/download/atisa-v1.1.0/atisa-os-debug.apk (`sha256:7223226f3a9f2f0c3570748c6b439f05f6bf53854c66c304e87a831152772be9`)
 - **Full Origin Story (English + বাংলা)**: [STORY.md](./STORY.md)
@@ -51,7 +52,7 @@ Early bootstrapped Indian AI teams juggle four conflicting worlds at once: shipp
 1. Open the **Focus** tab and pick your current cognitive capacity: `QUICK · <=10m` (low energy), `FLOW` (steady build), or `DEEP` (architecture/research).
 2. If starting feels heavy, tap **2m Start** (`2-Minute Ignition`). The card isolates only the very first unchecked micro-step for 120 seconds to break initiation friction.
 3. Read the **IF BLOCKED -> ...** callout if you hit ambiguity or perfectionism.
-4. When an unrelated idea pops into your head mid-block, type it into the **Working-Memory Parking Lot** bar and hit **Park** — zero required fields, zero context switch.
+4. When an unrelated idea pops into your head mid-block, type it into the **Quick Note** bar and hit **Park** — zero required fields, zero context switch.
 5. Toggle **Calm** in the top-right corner anytime to hide forecast charts and secondary metrics.
 6. Later, open **Tasks** to triage parked thoughts into `Quick <=10m`, `Flow Task`, or `Compliance` with one tap.
 
@@ -62,7 +63,7 @@ Early bootstrapped Indian AI teams juggle four conflicting worlds at once: shipp
 
 ### Step 5: Track INR/USD Runway, Cloud Credits & India AI Compliance
 1. Open the **Ops** tab.
-2. Under **Runway & Burn**, tap **Set Cash Reserve** to enter your INR bank balance (formatted in Indian Lakh/Crore notation) and USD-to-INR conversion rate.
+2. Under **Runway**, tap **Set cash** to enter your INR bank balance (formatted in Indian Lakh/Crore notation) and USD-to-INR conversion rate.
 3. Tap **Log Burn / Revenue** to add LLM API spend (`$`), GPU compute, SaaS infra, or CA/contractor retainers. Toggle **TDS applicable** (`10% Sec 194J` / `2% Sec 194C`), **18% GST**, or **Udyam MSME vendor** to activate automatic **45-day Sec 43B(h)** payment alerts.
 4. Switch to **Cloud Credits** to log Google for Startups, AWS Activate, Azure, NVIDIA Inception, or SISFS grant pools and track remaining balance before expiry.
 5. Switch to **India & AI** and tap **Seed 12-Item India AI Compliance Pack** to populate DPDP Act 2023, MCA/ROC (`INC-20A`, `ADT-1`, `DIR-3 KYC`), DPIIT Startup India (`Sec 80-IAC`, IP/NDAs), and GST/LUT (`SAC 998433`) checkpoints.
@@ -118,6 +119,13 @@ A chronological record of the engineering problems, root-cause diagnostics, arch
   - Upgraded [`AuthManager.kt`](./app/src/main/java/com/example/data/firebase/AuthManager.kt) with `Context.findActivity()`, `resolveWebClientId()`, the **3-tier Google Sign-In cascade** (`GetSignInWithGoogleOption` -> `GetGoogleIdOption` -> `Firebase.auth.startActivityForSignInWithProvider`), and `onEmailSignInOrRegisterClicked()` for direct Email & Password authentication.
   - Enabled `firestore.googleapis.com` and `firebaserules.googleapis.com`, provisioned the live `(default)` Cloud Firestore Native database in `asia-south1` (Mumbai), deployed [`firestore.rules`](./firestore.rules) live (`ruleset: 88ec536a-585c-48d7-a20e-604a60c39d6e`), eliminated all Kotlin deprecation warnings, bumped the app version to `1.1.0` (`versionCode = 2`), rebuilt the APK (`49/49` tasks green), and published it to GitHub Release [`atisa-v1.1.0`](https://github.com/commandantekaustav/resistance-pinboard/releases/tag/atisa-v1.1.0).
 
+### Entry 06 — v1.1.0 UI/UX & RBAC Hardening + Encrypted `devdox` Engineering Hub
+- **Problem**: Hands-on testing of `v1.1.0` surfaced 12 concrete friction points: white status bar icons on light surfaces, jargon-heavy labels, crowded Focus cards, truncated tab/metric labels, disappearing `R50` rank tags on long names, overlapping chart captions, inability to add microsteps after completing one, non-expandable role cards, a `50%` half-filled runway bar at `₹0` reserve/burn, and any editor being able to mark someone else's assigned task `DONE`. Separately, team issue tracking and progress logs needed a shared, encrypted GitHub Pages portal updated offline without burning LLM tokens.
+- **Fix & Architecture**:
+  - **Task Completion RBAC** ([`Models.kt`](./app/src/main/java/com/example/data/model/Models.kt), [`ClearSprintViewModel.kt`](./app/src/main/java/com/example/viewmodel/ClearSprintViewModel.kt), [`TasksScreen.kt`](./app/src/main/java/com/example/ui/screens/TasksScreen.kt), [`FocusDashboardScreen.kt`](./app/src/main/java/com/example/ui/screens/FocusDashboardScreen.kt), [`firestore.rules`](./firestore.rules)): Restricted `DONE` transitions to the assigned member or workspace Owner (`Project.canCompleteTask` + `canCompleteTask` Firestore rule), verified in [`ProjectPermissionTest.kt`](./app/src/test/java/com/example/ProjectPermissionTest.kt) and [`firestore.test.js`](./firestore.test.js).
+  - **UI/UX & Functionality Fixes** ([`MainActivity.kt`](./app/src/main/java/com/example/MainActivity.kt), [`StartupOpsEngine.kt`](./app/src/main/java/com/example/domain/StartupOpsEngine.kt), [`TeamHubScreen.kt`](./app/src/main/java/com/example/ui/screens/TeamHubScreen.kt), [`SprintForecastCard.kt`](./app/src/main/java/com/example/ui/components/SprintForecastCard.kt)): Enabled light status bar icons (`isAppearanceLightStatusBars = true`), added inline `"Add next microstep…"` inputs (`addSubstep`), made role cards expandable with full permission lists and a member role dialog, fixed `runwayHorizonFraction` to return `0f` at `₹0` reserve/burn, simplified labels (`Quick Note`, `Runway`, `Set cash`), added a dismissible onboarding tip, and fixed rank-tag and chart-caption layout.
+  - **Encrypted `devdox` Hub & Zero-Token Sync** ([`docs/devdox/`](./docs/devdox/login.html), [`scripts/doc-sync.mjs`](./scripts/doc-sync.mjs), [`.githooks/post-commit`](./.githooks/post-commit)): Built modular pages (`login.html`, `index.html`, `issues.html`, `telemetry.html`, `logs.html`) decrypted client-side via Web Crypto (`PBKDF2-SHA256` + `AES-256-GCM`) from `docs/devdox/data.enc.json`, synced offline on every commit from `private/devdox-data.json`.
+
 ---
 
 ## Developer Setup & Verification
@@ -139,15 +147,20 @@ The repository is pre-configured against Firebase project **`resistance-pinboard
 Requires **JDK 21**, **Gradle 9.3.1**, and **Android SDK Platform 36.1**:
 
 ```bash
-# Run all Kotlin & Robolectric unit tests
-gradle testDebugUnitTest --stacktrace
+# Run all Kotlin & Robolectric unit tests + build the signed debug APK
+gradle testDebugUnitTest assembleDebug --stacktrace
 
-# Build the signed debug APK
-gradle assembleDebug --stacktrace
+# Run Firestore security rules tests against the local emulator
+npx firebase-tools emulators:exec --only firestore "node --test firestore.test.js"
+
+# Run zero-token doc-sync & encryption tests
+node --test scripts/doc-sync.test.mjs
 ```
 
 ### Test Suites Included
-- [`StartupOpsEngineTest.kt`](./app/src/test/java/com/example/StartupOpsEngineTest.kt) — Indian Lakh/Crore formatting, dual-currency runway, cloud credit expiry, TDS, MSME 45-day alerts, and 12-item compliance seed coverage.
+- [`StartupOpsEngineTest.kt`](./app/src/test/java/com/example/StartupOpsEngineTest.kt) — Indian Lakh/Crore formatting, dual-currency runway, 0% empty-state horizon, cloud credit expiry, TDS, MSME 45-day alerts, and 12-item compliance seed coverage.
+- [`ProjectPermissionTest.kt`](./app/src/test/java/com/example/ProjectPermissionTest.kt) — Owner/assignee-only task completion rules (`Project.canCompleteTask`).
 - [`RoleHierarchyAndInviteTest.kt`](./app/src/test/java/com/example/RoleHierarchyAndInviteTest.kt) — Invite code normalization, numeric rank protection, cycle-safe org-chart reporting, `canManageOps`, `EnergyLevel`, and body-doubling TTL.
 - [`SprintForecastEngineTest.kt`](./app/src/test/java/com/example/SprintForecastEngineTest.kt) — Velocity projection and delay risk detection.
 - [`firestore.test.js`](./firestore.test.js) — Firestore emulator RBAC and anti-escalation tests across `/projects`, `/tasks`, `/files`, `/ledger`, `/compliance`, and `/brain_dumps`.
+- [`scripts/doc-sync.test.mjs`](./scripts/doc-sync.test.mjs) — Offline `devdox` data retention and `AES-256-GCM` encryption/decryption round-trip tests.

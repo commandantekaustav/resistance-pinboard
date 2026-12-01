@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>devdox — Issues</title>
+  <link rel="stylesheet" href="./devdox.css" />
+</head>
+<body>
+  <div class="wrap">
+    <header class="topbar" id="topbar"></header>
+    <h1>Issue Tracker</h1>
+    <p class="sub" id="issue-count">Loading…</p>
+    <div class="filters" id="filters">
+      <button class="chip active" data-f="ALL">ALL</button>
+      <button class="chip" data-f="OPEN">OPEN</button>
+      <button class="chip" data-f="RESOLVED">RESOLVED</button>
+      <button class="chip" data-f="HIGH">HIGH</button>
+      <input class="input" id="q" type="search" placeholder="Filter issues…" style="margin-left:auto;min-width:200px;" />
+    </div>
+    <div class="list" id="issue-list"></div>
+  </div>
+  <script type="module">
+    import { esc, requireSession } from "./devdox-core.js";
+    const data = requireSession("issues.html");
+    if (data) {
+      let filter = "ALL";
+      let query = "";
+      const render = () => {
+        const list = data.issues.filter((i) => {
+          const mf = filter === "ALL" || i.status === filter || (filter === "HIGH" && i.severity === "HIGH");
+          const mq = !query || `${i.id} ${i.area} ${i.title} ${i.detail}`.toLowerCase().includes(query);
+          return mf && mq;
+        });
+        document.getElementById("issue-count").textContent = `Showing ${list.length} of ${data.issues.length} tracked issues.`;
+        document.getElementById("issue-list").innerHTML = list.map((i) => `
+          <article class="card">
+            <div class="row-head">
+              <div class="card-title">${esc(i.id)} · ${esc(i.title)}</div>
+              <div class="badges">
+                <span class="badge ${i.status === "OPEN" ? "open" : "resolved"}">${esc(i.status)}</span>
+                <span class="badge ${i.severity === "HIGH" ? "high" : ""}">${esc(i.severity)}</span>
+                <span class="badge">${esc(i.area)}</span>
+              </div>
+            </div>
+            <div class="card-desc">${esc(i.detail)}</div>
+            ${i.evidence ? `<div class="evidence">${esc(i.evidence)}</div>` : ""}
+          </article>
+        `).join("");
+      };
+      document.querySelectorAll("#filters .chip").forEach((b) => b.addEventListener("click", () => {
+        document.querySelectorAll("#filters .chip").forEach((c) => c.classList.remove("active"));
+        b.classList.add("active");
+        filter = b.dataset.f;
+        render();
+      }));
+      document.getElementById("q").addEventListener("input", (e) => {
+        query = e.target.value.trim().toLowerCase();
+        render();
+      });
+      render();
+    }
+  </script>
+</body>
+</html>

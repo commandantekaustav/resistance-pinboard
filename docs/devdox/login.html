@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>devdox — Team Sign In</title>
+  <link rel="stylesheet" href="./devdox.css" />
+</head>
+<body>
+  <div class="login-box card">
+    <div class="card-kicker">ATISA · INTERNAL DOCS</div>
+    <h1>Sign in to devdox</h1>
+    <p class="sub">Enter the shared Team ID and Password to decrypt trackers, telemetry, and logs in your browser.</p>
+    <form id="login-form" class="list">
+      <input class="input" id="team-id" type="text" placeholder="Team ID" autocomplete="username" required />
+      <input class="input" id="team-pass" type="password" placeholder="Password" autocomplete="current-password" required />
+      <button class="btn-primary" type="submit" id="login-btn">Unlock devdox</button>
+    </form>
+    <div class="err" id="login-err"></div>
+  </div>
+  <script type="module">
+    import { unlockAndStore } from "./devdox-core.js";
+    const params = new URLSearchParams(window.location.search);
+    const next = params.get("next") || "index.html";
+    if (sessionStorage.getItem("devdox_session_v1")) {
+      window.location.replace(`./${next}`);
+    }
+    const form = document.getElementById("login-form");
+    const errEl = document.getElementById("login-err");
+    const btn = document.getElementById("login-btn");
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      errEl.textContent = "";
+      btn.disabled = true;
+      btn.textContent = "Decrypting…";
+      try {
+        await unlockAndStore(
+          document.getElementById("team-id").value,
+          document.getElementById("team-pass").value
+        );
+        window.location.replace(`./${next}`);
+      } catch {
+        errEl.textContent = "Invalid Team ID or Password (or missing encrypted bundle).";
+        btn.disabled = false;
+        btn.textContent = "Unlock devdox";
+      }
+    });
+  </script>
+</body>
+</html>
