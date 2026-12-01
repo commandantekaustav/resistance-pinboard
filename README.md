@@ -5,8 +5,8 @@
 - **Product Website (English)**: https://commandantekaustav.github.io/resistance-pinboard/
 - **বাংলা সংস্করণ (Bengali Website)**: https://commandantekaustav.github.io/resistance-pinboard/bn/
 - **Team Engineering Hub (`devdox`, encrypted)**: https://commandantekaustav.github.io/resistance-pinboard/devdox/login.html
-- **Download Latest Android APK (`v1.1.0`)**: https://github.com/commandantekaustav/resistance-pinboard/releases/tag/atisa-v1.1.0
-  - **Direct APK**: https://github.com/commandantekaustav/resistance-pinboard/releases/download/atisa-v1.1.0/atisa-os-debug.apk (`sha256:7223226f3a9f2f0c3570748c6b439f05f6bf53854c66c304e87a831152772be9`)
+- **Download Latest Android APK (`v1.1.1`)**: https://github.com/commandantekaustav/resistance-pinboard/releases/tag/atisa-v1.1.1
+  - **Direct APK**: https://github.com/commandantekaustav/resistance-pinboard/releases/download/atisa-v1.1.1/atisa-os-debug.apk (`sha256:198ca1ca1f1fec0492647390df8ba25f6910699334685443d697c4cde1275b71`)
 - **Full Origin Story (English + বাংলা)**: [STORY.md](./STORY.md)
 
 ---
@@ -34,7 +34,7 @@ Early bootstrapped Indian AI teams juggle four conflicting worlds at once: shipp
 ## Step-by-Step Tutorial
 
 ### Step 1: Install the Android App & Sign In
-1. Download `atisa-os-debug.apk` from the [GitHub Releases page](https://github.com/commandantekaustav/resistance-pinboard/releases/tag/atisa-v1.1.0) on your Android device (Android 7.0+ / API 24+).
+1. Download `atisa-os-debug.apk` from the [GitHub Releases page](https://github.com/commandantekaustav/resistance-pinboard/releases/tag/atisa-v1.1.1) on your Android device (Android 7.0+ / API 24+).
 2. Open the APK and allow installation from your browser or file manager if prompted.
 3. Launch **Atisa** and sign in using either method on the authentication screen:
    - **Continue with Google (3-Tier Cascade)**: Tapping **Continue with Google** automatically runs a 3-tier authentication cascade in [`AuthManager.kt`](./app/src/main/java/com/example/data/firebase/AuthManager.kt):
@@ -136,6 +136,7 @@ A chronological record of the engineering problems, root-cause diagnostics, arch
     - **Priority-Gated Schedule Changes**: Postponement and preponement requests require Workspace Owner approval (`canApproveScheduleChange`).
   - **Zero-Trust Encrypted Backup & Zero-Cost Notifications** ([`LocalVaultBackupCodec.kt`](./app/src/main/java/com/example/data/backup/LocalVaultBackupCodec.kt), [`StakeholderNotifier.kt`](./app/src/main/java/com/example/notifications/StakeholderNotifier.kt)): Added WhatsApp-style `PBKDF2-SHA256` + `AES-256-GCM` workspace snapshot export/restore and local Android stakeholder notifications (`task_requests` + `notifications` subcollections) without paid backend infrastructure.
   - **Firestore Rules Optimization** ([`firestore.rules`](./firestore.rules)): Refactored `/projects/{projectId}` (`canUpdateProjectDoc`) and `/tasks/{taskId}` (`canUpdateTaskDoc`) into single-fetch `let`-bound helpers with denormalized `memberAncestors` lookups (`isSubtreeRootIn`), eliminating all `1000 expressions` limit errors and enforcing `task_requests` and `notifications` RBAC.
+  - **`v1.1.1` Hotfix Release (`versionCode = 3`)**: Shipped all 12 `v1.1.0` UI/UX & functionality fixes, task-completion locking, hierarchy approval engine, zero-trust backup codec, zero-cost notifications, encrypted `devdox` hub, and optimized Firestore rules to `main` and GitHub Release [`atisa-v1.1.1`](https://github.com/commandantekaustav/resistance-pinboard/releases/tag/atisa-v1.1.1) (`sha256:198ca1ca1f1fec0492647390df8ba25f6910699334685443d697c4cde1275b71`).
 
 ---
 
