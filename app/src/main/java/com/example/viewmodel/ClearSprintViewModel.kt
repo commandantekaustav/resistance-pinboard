@@ -27,6 +27,7 @@ import com.example.data.model.ProjectRole
 import com.example.data.model.SprintTask
 import com.example.data.model.TaskPriority
 import com.example.data.model.TaskStatus
+import com.example.data.model.canCompleteTask
 import com.example.data.model.ThemeMode
 import com.example.data.model.UiState
 import com.example.data.model.WidgetConfig
