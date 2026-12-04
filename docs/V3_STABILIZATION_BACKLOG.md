@@ -16,14 +16,16 @@
   - **Acceptance Criteria:**
     - Selecting or switching to a `10m` task sets `totalSeconds` and `remainingSeconds` to `600` (`10:00`) whenever the timer is idle (not running and not in `2m Start` ignition).
     - Unit test added verifying `10m` task selection sets timer state to `600` seconds.
+  - **Resolution:** Synced Focus screen countdown timer (`totalSeconds` and `remainingSeconds`) with the selected task duration when idle. Recorded in `README.md` DevLog Entry 08.
 
-- [ ] ### [BUG-12] Empty Runway Progress Bar Renders at 50% Filled
+- [x] ### [BUG-12] Empty Runway Progress Bar Renders at 50% Filled
   - **Severity:** P2 - High
   - **Target Files:** `StartupOpsEngine.kt`, `OpsVaultScreen.kt`, `StartupOpsEngineTest.kt`
   - **Issue:** On the Ops screen, the survival horizon progress bar renders at **50% filled** even when Cash Reserve is `₹0` and the label reads `0m`.
   - **Acceptance Criteria:**
     - `runwayHorizonFraction()` returns `0f` when cash reserve and net burn are `₹0` (or reserve is `₹0`).
     - Progress bar renders completely empty (`0%`) at `₹0` reserve.
+  - **Resolution:** Updated `StartupOpsSummary.runwayHorizonFraction` to return `0f` when `cashReserveInr <= 0.0` (both `₹0` burn and positive burn), guarded the filled bar in `OpsVaultScreen.kt` behind `runwayFraction > 0f`, and added regression coverage in `StartupOpsEngineTest.kt`. Recorded in `README.md` DevLog Entry 08.
 
 - [ ] ### [BUG-14] Global Search Displays Green Checkmarks for Incomplete ("To Do") Tasks
   - **Severity:** P2 - High

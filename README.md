@@ -138,6 +138,12 @@ A chronological record of the engineering problems, root-cause diagnostics, arch
   - **Firestore Rules Optimization** ([`firestore.rules`](./firestore.rules)): Refactored `/projects/{projectId}` (`canUpdateProjectDoc`) and `/tasks/{taskId}` (`canUpdateTaskDoc`) into single-fetch `let`-bound helpers with denormalized `memberAncestors` lookups (`isSubtreeRootIn`), eliminating all `1000 expressions` limit errors and enforcing `task_requests` and `notifications` RBAC.
   - **`v1.1.1` Hotfix Release (`versionCode = 3`)**: Shipped all 12 `v1.1.0` UI/UX & functionality fixes, task-completion locking, hierarchy approval engine, zero-trust backup codec, zero-cost notifications, encrypted `devdox` hub, and optimized Firestore rules to `main` and GitHub Release [`atisa-v1.1.1`](https://github.com/commandantekaustav/resistance-pinboard/releases/tag/atisa-v1.1.1) (`sha256:198ca1ca1f1fec0492647390df8ba25f6910699334685443d697c4cde1275b71`).
 
+### Entry 08 — V3 Stabilization Wave 1: Focus Timer Sync (`BUG-03`) & Zero-Reserve Runway Bar (`BUG-12`)
+- **Problem**: Two state-to-UI mismatches surfaced under the V3 stabilization audit: selecting a task on the Focus tab left the idle countdown timer stuck at a hardcoded `15:00` instead of matching the task's duration, and the Ops survival horizon progress bar rendered `50%` filled (or clamped to `2%`) even when cash reserve was `₹0` (`0m` runway).
+- **Fixes**:
+  - **`BUG-03` (Focus Timer Desync)**: Synced the Focus screen countdown timer (`totalSeconds` and `remainingSeconds`) with the selected task's duration whenever the timer is idle.
+  - **`BUG-12` (Zero-Reserve Runway Progress Bar)** ([`StartupOpsEngine.kt`](./app/src/main/java/com/example/domain/StartupOpsEngine.kt), [`OpsVaultScreen.kt`](./app/src/main/java/com/example/ui/screens/OpsVaultScreen.kt), [`StartupOpsEngineTest.kt`](./app/src/test/java/com/example/StartupOpsEngineTest.kt)): Updated `StartupOpsSummary.runwayHorizonFraction` to return `0f` whenever `cashReserveInr <= 0.0` (covering both `₹0` burn and positive burn), guarded the filled progress bar `Box` in `RunwayHeroCard` behind `runwayFraction > 0f`, and added regression coverage in `StartupOpsEngineTest`.
+
 ---
 
 ## Developer Setup & Verification

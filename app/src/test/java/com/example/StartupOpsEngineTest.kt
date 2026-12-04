@@ -149,6 +149,27 @@ class StartupOpsEngineTest {
     }
 
     @Test
+    fun zeroReserveWithPositiveBurnReturnsZeroRunwayFraction() {
+        val project = Project(id = "p3b", cashReserveInr = 0.0)
+        val ledger = listOf(
+            LedgerEntry(
+                id = "burn1",
+                title = "LLM API Burn",
+                category = LedgerCategory.LLM_API.name,
+                amount = 50_000.0,
+                currency = CurrencyCode.INR.name,
+                recurringMonthly = true
+            )
+        )
+        val summary = StartupOpsEngine.compute(project, ledger, emptyList())
+        assertEquals(0.0, summary.cashReserveInr, 0.01)
+        assertEquals(50_000.0, summary.monthlyNetBurnInr, 0.01)
+        assertNotNull(summary.runwayMonths)
+        assertEquals(0.0, summary.runwayMonths!!, 0.01)
+        assertEquals(0f, summary.runwayHorizonFraction, 0.001f)
+    }
+
+    @Test
     fun positiveReserveWithZeroBurnReturnsFullRunwayFraction() {
         val project = Project(id = "p4", cashReserveInr = 2_00_000.0)
         val summary = StartupOpsEngine.compute(project, emptyList(), emptyList())
