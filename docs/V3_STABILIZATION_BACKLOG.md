@@ -34,7 +34,7 @@
   - **Acceptance Criteria:**
     - Search result leading icon checks `task.status == TaskStatus.DONE` (or equivalent completion boolean): renders green checkmark **only** for `Done` tasks and an open circle/pending icon for `To Do` / `Doing`.
 
-- [ ] ### [BUG-09] Missing "Done" Filter Pill on Execution Board
+- [x] ### [BUG-09] Missing "Done" Filter Pill on Execution Board
   - **Severity:** P3 - Medium
   - **Target Files:** `TasksScreen.kt`, `ClearSprintViewModel.kt`
   - **Issue:** Completed (`Done`) tasks appear inside the default `All` list on the Execution Board without a dedicated `Done` filter pill in the top filter bar.
