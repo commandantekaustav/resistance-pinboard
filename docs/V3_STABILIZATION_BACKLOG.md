@@ -27,7 +27,7 @@
     - Progress bar renders completely empty (`0%`) at `₹0` reserve.
   - **Resolution:** Updated `StartupOpsSummary.runwayHorizonFraction` to return `0f` when `cashReserveInr <= 0.0` (both `₹0` burn and positive burn), guarded the filled bar in `OpsVaultScreen.kt` behind `runwayFraction > 0f`, and added regression coverage in `StartupOpsEngineTest.kt`. Recorded in `README.md` DevLog Entry 08.
 
-- [ ] ### [BUG-14] Global Search Displays Green Checkmarks for Incomplete ("To Do") Tasks
+- [x] ### [BUG-14] Global Search Displays Green Checkmarks for Incomplete ("To Do") Tasks
   - **Severity:** P2 - High
   - **Target Files:** `SearchScreen.kt`
   - **Issue:** All task items in Global Search render a completed green checkmark icon regardless of status (`To Do` tasks appear as `Done`).
