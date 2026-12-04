@@ -522,6 +522,33 @@ data class SprintTask(
         get() = substeps.firstOrNull { it !in completedSubsteps }
 }
 
+/**
+ * Effective focus block duration in minutes for this task, falling back to [fallbackMinutes]
+ * only when [SprintTask.estimateMinutes] is unset or non-positive.
+ */
+fun SprintTask.effectiveDurationMinutes(fallbackMinutes: Int = 25): Int {
+    val raw = estimateMinutes.toInt()
+    return if (raw > 0) raw.coerceIn(1, 240) else fallbackMinutes.coerceIn(5, 90)
+}
+
+/**
+ * Resolves the active Focus Now task using the exact priority order rendered on FocusDashboardScreen:
+ * 1. Pinned (`focused == true`) open task matching [selectedEnergyFilter]
+ * 2. First open task matching [selectedEnergyFilter]
+ * 3. First open task overall when [selectedEnergyFilter] is null
+ */
+fun List<SprintTask>.resolveActiveFocusTask(selectedEnergyFilter: EnergyLevel? = null): SprintTask? {
+    val openTasks = filter { it.taskStatus != TaskStatus.DONE }
+    val energyFilteredOpen = if (selectedEnergyFilter == null) {
+        openTasks
+    } else {
+        openTasks.filter { it.taskEnergy == selectedEnergyFilter }
+    }
+    return energyFilteredOpen.firstOrNull { it.focused }
+        ?: energyFilteredOpen.firstOrNull()
+        ?: if (selectedEnergyFilter == null) openTasks.firstOrNull() else null
+}
+
 @Keep
 @IgnoreExtraProperties
 data class ProjectFile(
