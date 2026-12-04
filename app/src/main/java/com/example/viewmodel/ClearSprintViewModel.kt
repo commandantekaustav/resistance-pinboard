@@ -669,6 +669,11 @@ class ClearSprintViewModel(
         substepsRaw: String,
         githubIssueNumber: Long = 0L
     ) {
+        val title = title.trim()
+        if (title.length < 2) {
+            _statusBanner.value = "Task title must be at least 2 characters."
+            return
+        }
         val project = activeProject.value ?: return
         if (!capabilities.value.canEditContent) {
             _statusBanner.value = "Your role cannot create tasks."

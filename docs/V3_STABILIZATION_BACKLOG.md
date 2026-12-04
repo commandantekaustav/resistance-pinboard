@@ -41,7 +41,7 @@
   - **Acceptance Criteria:**
     - Add a `Done` filter chip to the Tasks filter row and exclude `Done` tasks from the default active view unless `All` or `Done` is selected.
 
-- [ ] ### [BUG-10] Missing Input Validation on Task Creation
+- [x] ### [BUG-10] Missing Input Validation on Task Creation
   - **Severity:** P3 - Medium
   - **Target Files:** `ClearSprintViewModel.kt`, `TasksScreen.kt`
   - **Issue:** Blank/whitespace-only or junk placeholder entries can be submitted without validation.

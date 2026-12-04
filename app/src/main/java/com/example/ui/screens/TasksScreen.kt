@@ -733,7 +733,7 @@ fun CreateTaskDialog(
                     val assigneeName = project.memberNames[selectedAssigneeUid]
                         ?: if (selectedAssigneeUid == currentUserId) currentUserName else "Teammate"
                     onCreate(
-                        title,
+                        title.trim(),
                         description,
                         priority,
                         energyLevel,
@@ -748,7 +748,7 @@ fun CreateTaskDialog(
                     )
                     onDismiss()
                 },
-                enabled = title.isNotBlank(),
+                enabled = title.trim().length >= 2,
                 modifier = Modifier.testTag("confirm_create_task_button")
             ) {
                 Text("Add Step")
