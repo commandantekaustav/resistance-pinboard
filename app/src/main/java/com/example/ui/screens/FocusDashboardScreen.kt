@@ -895,7 +895,11 @@ private fun FocusNowHeroCard(
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(Modifier.width(6.dp))
-                        Text(if (timerState.running) "Pause" else "Start Focus")
+                        Text(
+                            text = if (timerState.running) "Pause" else "Start Focus",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                     if (!timerState.running) {
                         OutlinedButton(
@@ -918,11 +922,19 @@ private fun FocusNowHeroCard(
                     if (canEdit && canCompleteFocusTask) {
                         FilledTonalButton(
                             onClick = { onCompleteTask(focusTask) },
-                            modifier = Modifier.height(46.dp).testTag("complete_focus_task_button")
+                            modifier = Modifier
+                                .height(46.dp)
+                                .widthIn(min = 88.dp)
+                                .testTag("complete_focus_task_button"),
+                            contentPadding = PaddingValues(horizontal = 12.dp)
                         ) {
                             Icon(Icons.Filled.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("Ship")
+                            Text(
+                                text = "Ship",
+                                maxLines = 1,
+                                softWrap = false
+                            )
                         }
                     }
                 }

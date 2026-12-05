@@ -60,7 +60,7 @@
 
 ## Wave 2: UI Overlaps, Truncation & Layout Alignment (Single-File Scope)
 
-- [ ] ### [BUG-01 / BUG-06] "Ship" Action Button Wraps & Truncates (`"Shi"` / `"n"`)
+- [x] ### [BUG-01 / BUG-06] "Ship" Action Button Wraps & Truncates (`"Shi"` / `"n"`)
   - **Severity:** P2 - High
   - **Target File:** `FocusDashboardScreen.kt`
   - **Issue:** Inside the active Focus card, the primary completion button label wraps onto two lines and clips (`"Shi"` / `"n"` instead of `"Ship"`).
