@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -83,7 +84,7 @@ import java.util.Locale
 private enum class OpsSection(val label: String) {
     RUNWAY("Runway"),
     CREDITS("Credits"),
-    COMPLIANCE("Compliance")
+    COMPLIANCE("India & AI")
 }
 
 @Composable
@@ -444,37 +445,45 @@ private fun RunwayHeroCard(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 OpsMetricCell(
-                    label = "CASH",
+                    label = "Reserve",
                     value = StartupOpsEngine.formatInrCompact(summary.cashReserveInr),
                     modifier = Modifier.weight(1f)
                 )
                 OpsMetricCell(
-                    label = "BURN / MO",
+                    label = "Net Burn",
                     value = StartupOpsEngine.formatInrCompact(summary.monthlyNetBurnInr),
                     modifier = Modifier.weight(1f)
                 )
                 OpsMetricCell(
-                    label = "AI SHARE",
+                    label = "AI Spend",
                     value = "${summary.aiComputeSharePct}%",
                     modifier = Modifier.weight(1f)
                 )
             }
 
             if (canManageOps) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     Button(
                         onClick = onAddExpense,
-                        modifier = Modifier.weight(1f).testTag("add_ledger_entry_button")
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = 40.dp)
+                            .testTag("add_ledger_entry_button")
                     ) {
                         Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Log Burn / Revenue")
+                        Text("Log Burn", maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     OutlinedButton(
                         onClick = onEditTreasury,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = 40.dp)
                     ) {
-                        Text("Set Cash Reserve")
+                        Text("Set Cash", maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
