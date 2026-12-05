@@ -80,3 +80,11 @@ Single-module Android app (**ClearSprint**; shipped product: **Atisa**). Kotlin,
    - Log/close issue: `node scripts/doc-sync.mjs issue ...`
    - Never edit `private/devdox-data.json` or `docs/devdox/data.enc.json` manually.
 7. **Reset Context**: Run `/clear` before starting the next bug.
+
+## Wave Closeout DevDox Milestone
+
+At the end of each Wave (before merging into `main`):
+1. Log a Wave summary: `node scripts/doc-sync.mjs log --tag MAINT --branch <wave-branch> --title "Wave N stabilization complete" --desc "<fixed BUG IDs + summary>" --evidence "<backlog/commit refs>"`.
+2. Close resolved issues: `node scripts/doc-sync.mjs issue --id ATS-XXX --status RESOLVED --evidence "<commit>"`. Only `ATS-xxx` IDs in `private/devdox-data.json` are valid. If backlog `BUG-xx` items aren't tracked, skip this and report it (or `issue-add` them only if the user asks).
+3. Stage only `docs/devdox/data.enc.json` and commit: `docs(devdox): log Wave N stabilization milestone and sync portal`. If `.git/index.lock` is permission-denied in the sandbox, rerun just the git step outside it.
+4. Never edit `private/devdox-data.json` or `docs/devdox/data.enc.json` by hand.
