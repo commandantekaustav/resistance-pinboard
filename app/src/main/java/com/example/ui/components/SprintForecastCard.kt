@@ -82,11 +82,11 @@ fun SprintForecastCard(
     }
 
     val requiredPaceText = remember(forecast.requiredBlocksPerDay, forecast.status) {
-        if (forecast.status == ForecastStatus.COMPLETED) "0/day"
+        if (forecast.status == ForecastStatus.COMPLETED) "0/d"
         else {
             val formatted = if (forecast.requiredBlocksPerDay < 1.0) "1"
             else String.format("%.1f", forecast.requiredBlocksPerDay).removeSuffix(".0")
-            "$formatted blocks/day"
+            if (formatted == "1") "1 block/d" else "$formatted blocks/d"
         }
     }
 
@@ -143,17 +143,17 @@ fun SprintForecastCard(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 ForecastMetricTile(
-                    label = "EST. FINISH",
+                    label = "Finish",
                     value = projectedDateText,
                     modifier = Modifier.weight(1f)
                 )
                 ForecastMetricTile(
-                    label = "BUDGET",
+                    label = "Focus",
                     value = "${forecast.remainingFocusBlocks} × ${forecast.focusBlockMinutes}m",
                     modifier = Modifier.weight(1f)
                 )
                 ForecastMetricTile(
-                    label = "DAILY PACE",
+                    label = "Daily Pace",
                     value = requiredPaceText,
                     modifier = Modifier.weight(1f)
                 )
@@ -309,6 +309,30 @@ private fun PaceSparkline(
     val actualColor = if (isBehind) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary
 
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Ideal pace (dashed) vs. actual momentum",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = "Target ${(idealProgress * 100).toInt()}%",
+                style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
@@ -361,26 +385,6 @@ private fun PaceSparkline(
                 color = actualColor,
                 radius = 4.dp.toPx(),
                 center = Offset(w, lastY)
-            )
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "Ideal pace (dashed) vs. actual",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            Text(
-                text = "Target ${(idealProgress * 100).toInt()}%",
-                style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily),
-                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }
