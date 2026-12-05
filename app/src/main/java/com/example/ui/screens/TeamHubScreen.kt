@@ -91,7 +91,7 @@ internal fun maskEmail(email: String): String {
 private enum class HubSection(val label: String) {
     WORKSPACE("Team"),
     GITHUB("GitHub"),
-    FOCUS_WIDGET("Focus")
+    FOCUS_WIDGET("Widget")
 }
 
 @Composable
@@ -142,7 +142,7 @@ fun TeamHubScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 680.dp),
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+            contentPadding = PaddingValues(start = 20.dp, top = 16.dp, end = 20.dp, bottom = 88.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             item {
@@ -574,7 +574,7 @@ private fun WorkspaceAndRbacSection(
                                     },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
@@ -997,7 +997,7 @@ private fun GitHubIntegrationSection(
                                 Text(
                                     text = firstLine,
                                     style = MaterialTheme.typography.bodyMedium,
-                                    maxLines = 1,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(

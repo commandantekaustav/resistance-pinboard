@@ -152,6 +152,16 @@ A chronological record of the engineering problems, root-cause diagnostics, arch
   - **`BUG-10` (Task Title Validation)** ([`ClearSprintViewModel.kt`](./app/src/main/java/com/example/viewmodel/ClearSprintViewModel.kt), [`TasksScreen.kt`](./app/src/main/java/com/example/ui/screens/TasksScreen.kt)): Titles are trimmed on submit, and save stays disabled until the trimmed title has at least 2 characters.
   - **`BUG-19` (Invite Code & Email Masking)** ([`TeamHubScreen.kt`](./app/src/main/java/com/example/ui/screens/TeamHubScreen.kt)): The invite code renders as `••••••` until the user taps the eye toggle, with a 1-tap copy button beside it. The header email is masked instead of printed in full.
 
+### Entry 10 — V3 Stabilization Wave 2: Single-File Compose Layout, Truncation & FAB Clearance Fixes
+- **Problem**: Narrow viewports exposed 12 UI/layout defects across all five tabs and the forecast card: the Focus `Ship` button wrapped mid-word, the `+` FAB covered the `Park` button, the last task card, and the queued task list, `MOMENTUM` showed an orphaned separator dot, horizontal filter pills clipped at the right edge, Ops sub-tabs/KPIs/buttons truncated or grew asymmetric, the Search bar was oversized, Team Hub's segment tab and bottom member row clipped, and the Pace & Forecast chart collided `"Target 13%"` vertically (`T/a/r/g/e/t`) alongside `"1 focus blocks/day"` grammar.
+- **Fixes**:
+  - **[`FocusDashboardScreen.kt`](./app/src/main/java/com/example/ui/screens/FocusDashboardScreen.kt)** (`BUG-01`/`BUG-02`/`BUG-04`/`BUG-06`/`BUG-07`/`BUG-22`): Locked `"Ship"` to a single line, kept `MOMENTUM` metadata free of orphaned dots, added trailing `contentPadding` to filter pills, and added bottom/end clearance so the `Park` button and upcoming queue clear the `+` FAB.
+  - **[`TasksScreen.kt`](./app/src/main/java/com/example/ui/screens/TasksScreen.kt)** (`BUG-08`): Added `88.dp` bottom `contentPadding` to the task `LazyColumn` so the final card scrolls above the `+` FAB.
+  - **[`OpsVaultScreen.kt`](./app/src/main/java/com/example/ui/screens/OpsVaultScreen.kt)** (`BUG-11`, `BUG-13`): Shortened sub-tabs (`Runway`, `Credits`, `India & AI`), KPI headers (`Reserve`, `Net Burn`, `AI Spend`), and action buttons (`Set Cash`, `Log Burn`) to single-line labels with balanced column weights and matching `minHeight`.
+  - **[`SearchScreen.kt`](./app/src/main/java/com/example/ui/screens/SearchScreen.kt)** (`BUG-15`, `BUG-16`): Added trailing `LazyRow` `contentPadding` (`24.dp`) for the 4th filter pill and constrained the search bar to a standard `56.dp` single-line `OutlinedTextField`.
+  - **[`TeamHubScreen.kt`](./app/src/main/java/com/example/ui/screens/TeamHubScreen.kt)** (`BUG-17`, `BUG-18`): Shortened the right segment tab label, gave member role subtitles `Modifier.weight(1f)`, and added `88.dp` bottom `contentPadding` so the last member row clears the navigation bar.
+  - **[`SprintForecastCard.kt`](./app/src/main/java/com/example/ui/components/SprintForecastCard.kt)** (`BUG-20`, `BUG-21`, `BUG-22`): Moved the legend and `"Target 13%"` badge into a dedicated `SpaceBetween` `Row` above the chart canvas with `softWrap = false`, shortened KPI headers (`Finish`, `Focus`, `Daily Pace`), and fixed singular/plural formatting (`1 focus block/day`).
+
 ---
 
 ## Developer Setup & Verification

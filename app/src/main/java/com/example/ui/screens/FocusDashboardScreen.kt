@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -162,7 +163,7 @@ fun FocusDashboardScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 680.dp),
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+            contentPadding = PaddingValues(start = 20.dp, top = 16.dp, end = 20.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             // 1. Precision Header + Shipped Momentum + Calm Mode
@@ -180,12 +181,17 @@ fun FocusDashboardScreen(
                             Text(
                                 text = project.sprintName.uppercase(),
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
                             )
                             Text(
                                 text = "· MOMENTUM ${project.shippedMomentumCount}",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                         Spacer(Modifier.height(2.dp))
@@ -264,19 +270,20 @@ fun FocusDashboardScreen(
 
             // 3. Cognitive Energy / Spoon State Router
             item {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(end = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    FilterChip(
-                        selected = selectedEnergyFilter == null,
-                        onClick = { onSelectEnergyFilter(null) },
-                        label = { Text("All States") }
-                    )
-                    EnergyLevel.entries.forEach { level ->
+                    item {
+                        FilterChip(
+                            selected = selectedEnergyFilter == null,
+                            onClick = { onSelectEnergyFilter(null) },
+                            label = { Text("All States") }
+                        )
+                    }
+                    items(EnergyLevel.entries) { level ->
                         FilterChip(
                             selected = selectedEnergyFilter == level,
                             onClick = { onSelectEnergyFilter(level) },
@@ -895,7 +902,11 @@ private fun FocusNowHeroCard(
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(Modifier.width(6.dp))
-                        Text(if (timerState.running) "Pause" else "Start Focus")
+                        Text(
+                            text = if (timerState.running) "Pause" else "Start Focus",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                     if (!timerState.running) {
                         OutlinedButton(
@@ -918,11 +929,19 @@ private fun FocusNowHeroCard(
                     if (canEdit && canCompleteFocusTask) {
                         FilledTonalButton(
                             onClick = { onCompleteTask(focusTask) },
-                            modifier = Modifier.height(46.dp).testTag("complete_focus_task_button")
+                            modifier = Modifier
+                                .height(46.dp)
+                                .widthIn(min = 88.dp)
+                                .testTag("complete_focus_task_button"),
+                            contentPadding = PaddingValues(horizontal = 12.dp)
                         ) {
                             Icon(Icons.Filled.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("Ship")
+                            Text(
+                                text = "Ship",
+                                maxLines = 1,
+                                softWrap = false
+                            )
                         }
                     }
                 }

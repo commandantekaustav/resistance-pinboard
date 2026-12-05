@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -192,7 +193,13 @@ fun SearchScreen(
                     OutlinedTextField(
                         value = query,
                         onValueChange = { query = it },
-                        placeholder = { Text("Search tasks, DPDP/GST rules, burn items, docs, or repo…") },
+                        placeholder = {
+                            Text(
+                                text = "Search tasks, rules, docs, or repo…",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
                         leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
                         trailingIcon = {
                             if (query.isNotEmpty()) {
@@ -203,16 +210,18 @@ fun SearchScreen(
                         },
                         singleLine = true,
                         shape = MaterialTheme.shapes.medium,
-                        modifier = Modifier.fillMaxWidth().testTag("global_search_input")
-                    )
-
-                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
+                            .height(56.dp)
+                            .testTag("global_search_input")
+                    )
+
+                    LazyRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentPadding = PaddingValues(end = 24.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        SearchScope.entries.forEach { item ->
+                        items(SearchScope.entries) { item ->
                             FilterChip(
                                 selected = scope == item,
                                 onClick = { scope = item },
