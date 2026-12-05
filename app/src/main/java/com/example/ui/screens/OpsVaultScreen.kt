@@ -413,6 +413,7 @@ private fun RunwayHeroCard(
 
             // Spatial Runway Horizon Bar (12-month target benchmark)
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                val runwayFraction = summary.runwayHorizonFraction.coerceIn(0f, 1f)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -420,12 +421,14 @@ private fun RunwayHeroCard(
                         .clip(RoundedCornerShape(4.dp))
                         .background(MaterialTheme.colorScheme.surfaceVariant)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(summary.runwayHorizonFraction)
-                            .fillMaxHeight()
-                            .background(horizonColor)
-                    )
+                    if (runwayFraction > 0f) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(runwayFraction)
+                                .fillMaxHeight()
+                                .background(horizonColor)
+                        )
+                    }
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth(),

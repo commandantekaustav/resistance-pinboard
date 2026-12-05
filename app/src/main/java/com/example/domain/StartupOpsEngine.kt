@@ -52,11 +52,9 @@ data class StartupOpsSummary(
      */
     val runwayHorizonFraction: Float
         get() = when {
-            runwayMonths == null -> when {
-                cashReserveInr > 0.0 -> 1f
-                monthlyNetBurnInr == 0.0 && cashReserveInr == 0.0 -> 0f
-                else -> 0.5f
-            }
+            cashReserveInr <= 0.0 -> 0f
+            runwayMonths == null -> 1f
+            runwayMonths <= 0.0 -> 0f
             else -> (runwayMonths.toFloat() / 12f).coerceIn(0.02f, 1f)
         }
 }

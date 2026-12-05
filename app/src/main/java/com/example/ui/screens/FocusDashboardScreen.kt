@@ -79,6 +79,7 @@ import com.example.data.model.Project
 import com.example.data.model.SprintTask
 import com.example.data.model.TaskStatus
 import com.example.data.model.canCompleteTask
+import com.example.data.model.resolveActiveFocusTask
 import com.example.domain.SprintForecast
 import com.example.domain.StartupOpsEngine
 import com.example.domain.StartupOpsSummary
@@ -139,9 +140,7 @@ fun FocusDashboardScreen(
     val progressFraction = if (tasks.isEmpty()) 0f else doneCount.toFloat() / tasks.size.toFloat()
     var showOnboardingTip by remember(project.id) { mutableStateOf(doneCount == 0 && tasks.size <= 3) }
     var showInsightsSection by remember(project.id) { mutableStateOf(false) }
-    val focusTask = energyFilteredOpen.firstOrNull { it.focused }
-        ?: energyFilteredOpen.firstOrNull()
-        ?: if (selectedEnergyFilter == null) openTasks.firstOrNull() else null
+    val focusTask = tasks.resolveActiveFocusTask(selectedEnergyFilter)
     val upcomingTasks = energyFilteredOpen.filter { it.id != focusTask?.id }.take(if (calmModeEnabled) 2 else 4)
     val coFocusPeers = remember(project) { project.activeCoFocusPeers() }
 
@@ -611,9 +610,7 @@ private fun FocusNowHeroCard(
         animationSpec = spring(),
         label = "timerRemaining"
     )
-    val mins = timerState.remainingSeconds / 60
-    val secs = timerState.remainingSeconds % 60
-    val formattedClock = String.format(Locale.US, "%02d:%02d", mins, secs)
+    val formattedClock = timerState.formattedClock
     val timerBarColor = horizonSemanticColor(animatedTimerRemaining)
 
     AtisaHairlineCard(

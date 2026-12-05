@@ -28,6 +28,8 @@ import com.example.data.model.SprintTask
 import com.example.data.model.TaskPriority
 import com.example.data.model.TaskStatus
 import com.example.data.model.canCompleteTask
+import com.example.data.model.effectiveDurationMinutes
+import com.example.data.model.resolveActiveFocusTask
 import com.example.data.model.ThemeMode
 import com.example.data.model.UiState
 import com.example.data.model.WidgetConfig
@@ -70,6 +72,65 @@ data class FocusTimerState(
 
     val remainingFraction: Float
         get() = if (totalSeconds <= 0) 1f else (remainingSeconds.toFloat() / totalSeconds.toFloat()).coerceIn(0f, 1f)
+
+    val formattedClock: String
+        get() = String.format(Locale.US, "%02d:%02d", remainingSeconds / 60, remainingSeconds % 60)
+}
+
+internal class FocusTimerSelectionTracker {
+    var lastSyncedKey: String? = null
+        private set
+
+    fun onSelectionSnapshot(
+        current: FocusTimerState,
+        tasks: List<SprintTask>?,
+        energyFilter: EnergyLevel?,
+        defaultFocusMinutes: Int
+    ): FocusTimerState {
+        if (current.running || current.isIgnitionMode) return current
+
+        val safeDefault = defaultFocusMinutes.coerceIn(5, 90)
+        if (tasks == null) {
+            val loadingKey = "loading:$safeDefault"
+            if (loadingKey == lastSyncedKey) return current
+            lastSyncedKey = loadingKey
+            val sec = safeDefault * 60
+            return current.copy(totalSeconds = sec, remainingSeconds = sec)
+        }
+
+        val activeTask = tasks.resolveActiveFocusTask(energyFilter)
+        val targetMinutes = activeTask?.effectiveDurationMinutes(safeDefault) ?: safeDefault
+        val key = if (activeTask != null) {
+            "task:${activeTask.id}:$targetMinutes"
+        } else {
+            "default:$safeDefault"
+        }
+        if (key == lastSyncedKey) return current
+        lastSyncedKey = key
+        val targetSeconds = targetMinutes * 60
+        return current.copy(totalSeconds = targetSeconds, remainingSeconds = targetSeconds)
+    }
+
+    fun onExplicitTaskPinned(
+        current: FocusTimerState,
+        task: SprintTask,
+        defaultFocusMinutes: Int
+    ): FocusTimerState {
+        if (current.running || current.isIgnitionMode) return current
+        val safeDefault = defaultFocusMinutes.coerceIn(5, 90)
+        val targetMinutes = task.effectiveDurationMinutes(safeDefault)
+        lastSyncedKey = "task:${task.id}:$targetMinutes"
+        val targetSeconds = targetMinutes * 60
+        return current.copy(totalSeconds = targetSeconds, remainingSeconds = targetSeconds)
+    }
+
+    fun recordResetOrCompletion(activeTask: SprintTask?, appliedMinutes: Int) {
+        lastSyncedKey = if (activeTask != null) {
+            "task:${activeTask.id}:$appliedMinutes"
+        } else {
+            "default:$appliedMinutes"
+        }
+    }
 }
 
 data class RoleCapabilities(
@@ -289,6 +350,7 @@ class ClearSprintViewModel(
     val pendingMilestoneEmail: StateFlow<MilestoneEmailDraft?> = _pendingMilestoneEmail.asStateFlow()
 
     private var timerJob: Job? = null
+    private val timerSelectionTracker = FocusTimerSelectionTracker()
     private var lastSyncedRepoKey: String? = null
 
     init {
@@ -327,14 +389,16 @@ class ClearSprintViewModel(
         }
 
         viewModelScope.launch {
-            localSettings.collect { settings ->
-                if (!_timerState.value.running && !_timerState.value.isIgnitionMode) {
-                    val targetSec = settings.focusDurationMinutes * 60
-                    if (_timerState.value.totalSeconds != targetSec) {
-                        _timerState.update {
-                            it.copy(totalSeconds = targetSec, remainingSeconds = targetSec)
-                        }
-                    }
+            combine(tasksState, _selectedEnergyFilter, localSettings) { tState, energyFilter, settings ->
+                Triple((tState as? UiState.Success)?.data, energyFilter, settings)
+            }.collect { (tasks, energyFilter, settings) ->
+                _timerState.update { current ->
+                    timerSelectionTracker.onSelectionSnapshot(
+                        current = current,
+                        tasks = tasks,
+                        energyFilter = energyFilter,
+                        defaultFocusMinutes = settings.focusDurationMinutes
+                    )
                 }
             }
         }
@@ -605,6 +669,11 @@ class ClearSprintViewModel(
         substepsRaw: String,
         githubIssueNumber: Long = 0L
     ) {
+        val title = title.trim()
+        if (title.length < 2) {
+            _statusBanner.value = "Task title must be at least 2 characters."
+            return
+        }
         val project = activeProject.value ?: return
         if (!capabilities.value.canEditContent) {
             _statusBanner.value = "Your role cannot create tasks."
@@ -765,6 +834,13 @@ class ClearSprintViewModel(
         val project = activeProject.value ?: return
         if (!capabilities.value.canEditContent) return
         if (!project.canModifyTask(currentUserId, task)) return
+        _timerState.update { current ->
+            timerSelectionTracker.onExplicitTaskPinned(
+                current = current,
+                task = task,
+                defaultFocusMinutes = localSettings.value.focusDurationMinutes
+            )
+        }
         val currentTasks = (tasksState.value as? UiState.Success)?.data.orEmpty()
         viewModelScope.launch {
             currentTasks.filter { it.focused && it.id != task.id }.forEach { other ->
@@ -1181,7 +1257,10 @@ class ClearSprintViewModel(
             }
             if (_timerState.value.remainingSeconds == 0) {
                 val wasIgnition = _timerState.value.isIgnitionMode
-                val fullBlockSec = localSettings.value.focusDurationMinutes.coerceIn(5, 90) * 60
+                val activeTask = currentActiveFocusTask()
+                val targetMins = currentTargetDurationMinutes()
+                val fullBlockSec = targetMins * 60
+                timerSelectionTracker.recordResetOrCompletion(activeTask, targetMins)
                 _timerState.update {
                     it.copy(
                         running = false,
@@ -1218,9 +1297,21 @@ class ClearSprintViewModel(
         }
     }
 
-    fun resetTimer(minutes: Int = localSettings.value.focusDurationMinutes) {
+    private fun currentActiveFocusTask(): SprintTask? {
+        val tasks = (tasksState.value as? UiState.Success)?.data.orEmpty()
+        return tasks.resolveActiveFocusTask(_selectedEnergyFilter.value)
+    }
+
+    private fun currentTargetDurationMinutes(): Int {
+        val fallback = localSettings.value.focusDurationMinutes.coerceIn(5, 90)
+        return currentActiveFocusTask()?.effectiveDurationMinutes(fallback) ?: fallback
+    }
+
+    fun resetTimer(minutes: Int = currentTargetDurationMinutes()) {
         timerJob?.cancel()
-        val sec = minutes.coerceIn(5, 90) * 60
+        val clampedMins = minutes.coerceIn(1, 240)
+        val sec = clampedMins * 60
+        timerSelectionTracker.recordResetOrCompletion(currentActiveFocusTask(), clampedMins)
         _timerState.value = _timerState.value.copy(
             totalSeconds = sec,
             remainingSeconds = sec,
@@ -1254,7 +1345,9 @@ class ClearSprintViewModel(
     fun setFocusDuration(minutes: Int) {
         viewModelScope.launch {
             preferencesRepository.setFocusDuration(minutes)
-            resetTimer(minutes)
+            if (currentActiveFocusTask() == null && !_timerState.value.running && !_timerState.value.isIgnitionMode) {
+                resetTimer(minutes)
+            }
             projectRepository.updateUserFocusSettings(
                 focusMinutes = minutes,
                 reminderIntervalMinutes = localSettings.value.reminderIntervalMinutes,

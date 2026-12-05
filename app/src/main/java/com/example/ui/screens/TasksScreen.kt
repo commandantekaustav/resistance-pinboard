@@ -69,6 +69,7 @@ import com.example.ui.theme.AtisaHairlineCard
 import com.example.viewmodel.RoleCapabilities
 
 private enum class TaskFilter(val label: String) {
+    ACTIVE("Active"),
     ALL("All"),
     QUICK_WINS("Quick ≤10m"),
     TODO("To Do"),
@@ -94,7 +95,7 @@ fun TasksScreen(
     onTriageBrainDumpToCompliance: (BrainDumpItem) -> Unit,
     onDismissBrainDump: (BrainDumpItem) -> Unit
 ) {
-    var selectedFilter by remember { mutableStateOf(TaskFilter.ALL) }
+    var selectedFilter by remember { mutableStateOf(TaskFilter.ACTIVE) }
     var expandedTaskId by remember { mutableStateOf<String?>(null) }
 
     if (project == null) {
@@ -110,6 +111,7 @@ fun TasksScreen(
 
     val filtered = remember(tasks, selectedFilter) {
         when (selectedFilter) {
+            TaskFilter.ACTIVE -> tasks.filter { it.taskStatus != TaskStatus.DONE }
             TaskFilter.ALL -> tasks
             TaskFilter.QUICK_WINS -> tasks.filter { it.taskEnergy == EnergyLevel.QUICK_WIN && it.taskStatus != TaskStatus.DONE }
             TaskFilter.TODO -> tasks.filter { it.taskStatus == TaskStatus.TODO }
@@ -731,7 +733,7 @@ fun CreateTaskDialog(
                     val assigneeName = project.memberNames[selectedAssigneeUid]
                         ?: if (selectedAssigneeUid == currentUserId) currentUserName else "Teammate"
                     onCreate(
-                        title,
+                        title.trim(),
                         description,
                         priority,
                         energyLevel,
@@ -746,7 +748,7 @@ fun CreateTaskDialog(
                     )
                     onDismiss()
                 },
-                enabled = title.isNotBlank(),
+                enabled = title.trim().length >= 2,
                 modifier = Modifier.testTag("confirm_create_task_button")
             ) {
                 Text("Add Step")
