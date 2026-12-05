@@ -30,6 +30,8 @@ import androidx.compose.material.icons.outlined.GroupAdd
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -77,6 +79,14 @@ import com.example.ui.components.FocusAndWidgetPanel
 import com.example.ui.theme.AtisaHairlineCard
 import com.example.ui.theme.MonoFontFamily
 import com.example.viewmodel.RoleCapabilities
+
+/** Masks an email for on-screen display, e.g. "kaustav@gmail.com" -> "k•••••@gmail.com". */
+internal fun maskEmail(email: String): String {
+    val trimmed = email.trim()
+    val at = trimmed.indexOf('@')
+    if (at <= 0) return if (trimmed.isEmpty()) "" else "•••••"
+    return "${trimmed.first()}•••••${trimmed.substring(at)}"
+}
 
 private enum class HubSection(val label: String) {
     WORKSPACE("Team"),
@@ -145,7 +155,9 @@ fun TeamHubScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Team & Controls", style = MaterialTheme.typography.headlineMedium)
                             Text(
-                                text = "$currentUserName · $currentUserEmail",
+                                text = listOf(currentUserName, maskEmail(currentUserEmail))
+                                    .filter { it.isNotBlank() }
+                                    .joinToString(" · "),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -266,6 +278,7 @@ private fun WorkspaceAndRbacSection(
     var showCreateRoleDialog by remember { mutableStateOf(false) }
     var editingRole by remember { mutableStateOf<CustomRole?>(null) }
     var defaultJoinMenuOpen by remember { mutableStateOf(false) }
+    var inviteCodeRevealed by remember(activeProject?.id) { mutableStateOf(false) }
 
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         // Project switcher + Create/Join
@@ -410,7 +423,7 @@ private fun WorkspaceAndRbacSection(
                                     .clip(RoundedCornerShape(8.dp))
                                     .clickable {
                                         clipboard.setText(AnnotatedString(activeProject.inviteCode))
-                                        onShowMessage("Invite code ${activeProject.inviteCode} copied!")
+                                        onShowMessage("Invite code copied!")
                                     }
                             ) {
                                 Row(
@@ -419,12 +432,22 @@ private fun WorkspaceAndRbacSection(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Text(
-                                        text = activeProject.inviteCode,
+                                        text = if (inviteCodeRevealed) activeProject.inviteCode else "••••••",
                                         style = MaterialTheme.typography.labelLarge.copy(fontFamily = MonoFontFamily),
                                         color = MaterialTheme.colorScheme.primary
                                     )
                                     Icon(Icons.Outlined.ContentCopy, contentDescription = "Copy invite code", modifier = Modifier.size(14.dp))
                                 }
+                            }
+                            IconButton(
+                                onClick = { inviteCodeRevealed = !inviteCodeRevealed },
+                                modifier = Modifier.size(32.dp).testTag("toggle_invite_code_visibility")
+                            ) {
+                                Icon(
+                                    imageVector = if (inviteCodeRevealed) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                    contentDescription = if (inviteCodeRevealed) "Hide invite code" else "Show invite code",
+                                    modifier = Modifier.size(18.dp)
+                                )
                             }
                             if (capabilities.canManageSettings) {
                                 IconButton(

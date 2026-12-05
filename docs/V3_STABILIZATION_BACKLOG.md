@@ -48,7 +48,7 @@
   - **Acceptance Criteria:**
     - Trim task titles on submit; disable save/submit button when `title.trim().isEmpty()` (or `< 2` characters).
 
-- [ ] ### [BUG-19] Plain-Text Exposure of Workspace Invite Code & Personal Email
+- [x] ### [BUG-19] Plain-Text Exposure of Workspace Invite Code & Personal Email
   - **Severity:** P2 - High (Privacy)
   - **Target Files:** `TeamHubScreen.kt`
   - **Issue:** Active workspace invite code (`79JLP3`) and user's personal email are displayed directly in plain text on the primary `Team & Controls` screen.
