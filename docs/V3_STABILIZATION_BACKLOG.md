@@ -66,73 +66,73 @@
   - **Issue:** Inside the active Focus card, the primary completion button label wraps onto two lines and clips (`"Shi"` / `"n"` instead of `"Ship"`).
   - **Acceptance Criteria:** Set `maxLines = 1`, `softWrap = false`, and give the button sufficient horizontal width/padding so `"Ship"` renders on a single line.
 
-- [ ] ### [BUG-02 / BUG-06] Floating "+" Button Overlaps Working-Memory "Park" Button
+- [x] ### [BUG-02 / BUG-06] Floating "+" Button Overlaps Working-Memory "Park" Button
   - **Severity:** P2 - High
   - **Target File:** `FocusDashboardScreen.kt`
   - **Issue:** The bottom-right floating `+` action button collides with and obscures the `Park` submit button (`"Pa"` visible) inside the Working-Memory Parking Lot bar.
   - **Acceptance Criteria:** Add bottom/end clearance or hide/reposition the `+` FAB on the Focus tab so the `Park` button is 100% unobstructed and tappable.
 
-- [ ] ### [BUG-04 / BUG-07] Stray Dot Above "MOMENTUM" & Clipped 4th Filter Pill
+- [x] ### [BUG-04 / BUG-07] Stray Dot Above "MOMENTUM" & Clipped 4th Filter Pill
   - **Severity:** P3 - Medium
   - **Target File:** `FocusDashboardScreen.kt`
   - **Issue:** A stray separator dot renders above `"MOMENTUM 33"` / `"MOMENTUM 36"` when wrapping onto two lines, and the 4th horizontal state filter pill on the right is clipped without scroll affordance.
   - **Acceptance Criteria:** Keep header metadata cleanly aligned without orphaned dots; add trailing `contentPadding` (`16.dp`) to the `LazyRow` of filter pills so the 4th pill scrolls cleanly into view.
 
-- [ ] ### [BUG-08] Floating "+" Button Overlaps Last Task Card on Execution Board
+- [x] ### [BUG-08] Floating "+" Button Overlaps Last Task Card on Execution Board
   - **Severity:** P2 - High
   - **Target File:** `TasksScreen.kt`
   - **Issue:** Bottom-right floating `+` button covers the bottom task card, truncating its `Target:` field.
   - **Acceptance Criteria:** Add `contentPadding = PaddingValues(bottom = 88.dp)` to the Tasks `LazyColumn` so the final card scrolls completely above the FAB.
 
-- [ ] ### [BUG-11] Mid-Word Truncation on Ops Sub-Tabs & KPI Labels
+- [x] ### [BUG-11] Mid-Word Truncation on Ops Sub-Tabs & KPI Labels
   - **Severity:** P2 - High
   - **Target File:** `OpsVaultScreen.kt`
   - **Issue:** Sub-navigation tabs and metric card headers truncate mid-word (`"Runway & ..."`, `"Cloud Cred..."`, `"CASH RES..."`, `"NET BURN..."`, `"AI COMPU..."`).
   - **Acceptance Criteria:** Use concise single-line labels (`Runway`, `Credits`, `India & AI`; `Reserve`, `Net Burn`, `AI Spend`) with `maxLines = 1` and balanced column weights.
 
-- [ ] ### [BUG-13] Asymmetric Height on Ops Action Buttons
+- [x] ### [BUG-13] Asymmetric Height on Ops Action Buttons
   - **Severity:** P4 - Low
   - **Target File:** `OpsVaultScreen.kt`
   - **Issue:** `"Log Burn / Revenue"` wraps onto 3 lines, making it noticeably taller than the adjacent `"Set Cash Reserve"` button.
   - **Acceptance Criteria:** Use concise labels (`"Set Cash"` and `"Log Burn"`) with `maxLines = 1` and equal `Modifier.weight(1f)` + matching `minHeight`.
 
-- [ ] ### [BUG-15] Clipped 4th Category Filter Pill on Search Screen
+- [x] ### [BUG-15] Clipped 4th Category Filter Pill on Search Screen
   - **Severity:** P3 - Medium
   - **Target File:** `SearchScreen.kt`
   - **Issue:** The 4th category filter pill (`"Co..."` / `Compliance`) is abruptly cut off at the right viewport edge.
   - **Acceptance Criteria:** Add horizontal `LazyRow` padding (`contentPadding = PaddingValues(end = 24.dp)`) or shorten label so all filter pills scroll smoothly without hard clipping.
 
-- [ ] ### [BUG-16] Oversized Search Input Box Height
+- [x] ### [BUG-16] Oversized Search Input Box Height
   - **Severity:** P4 - Low
   - **Target File:** `SearchScreen.kt`
   - **Issue:** The Global Search input box is disproportionately tall relative to its placeholder text, pushing result cards down.
   - **Acceptance Criteria:** Constrain the search bar to a standard single-line `OutlinedTextField` height (`56.dp`) with concise single-line placeholder text.
 
-- [ ] ### [BUG-17] Truncated Segment Tab & Role Subtitles on Team Screen
+- [x] ### [BUG-17] Truncated Segment Tab & Role Subtitles on Team Screen
   - **Severity:** P3 - Medium
   - **Target File:** `TeamHubScreen.kt`
   - **Issue:** Top-right segment tab (`"Focus & Wi..."`) and member role subtitles (`"Top of hierarchy · Foun..."`, `"Reports to K..."`) truncate prematurely.
   - **Acceptance Criteria:** Shorten top segment label to `"Widget"` (or `"Focus & Widget"` in a scrollable tab row) and give member subtitle text `Modifier.weight(1f)` so role lines don't clip unnecessarily.
 
-- [ ] ### [BUG-18] Bottom Team Member Row Clipped Behind Navigation Bar
+- [x] ### [BUG-18] Bottom Team Member Row Clipped Behind Navigation Bar
   - **Severity:** P3 - Medium
   - **Target File:** `TeamHubScreen.kt`
   - **Issue:** The 3rd team member row (`"Sagnik"`) and its role badge are partially hidden behind the fixed bottom navigation bar.
   - **Acceptance Criteria:** Add `contentPadding = PaddingValues(bottom = 88.dp)` to the `TeamHubScreen` scrollable container.
 
-- [ ] ### [BUG-20] Critical Vertical Text Collision on Pace & Forecast Chart (`T/a/r/g/e/t 13%`)
+- [x] ### [BUG-20] Critical Vertical Text Collision on Pace & Forecast Chart (`T/a/r/g/e/t 13%`)
   - **Severity:** P1 - Critical
   - **Target File:** `SprintForecastCard.kt`
   - **Issue:** Chart caption text collides with the right-hand label inside a constrained `Row`, forcing `"Target 13%"` to render vertically one character per line (`T / a / r / g / e / t / 1 / 3 / %`).
   - **Acceptance Criteria:** Move the `"Ideal pace (dashed) vs. actual momentum"` legend and `"Target 13%"` badge into a dedicated `Row(horizontalArrangement = Arrangement.SpaceBetween)` **above** the chart canvas with `softWrap = false`.
 
-- [ ] ### [BUG-21] Truncated KPI Card Headers & Values on Pace & Forecast Card
+- [x] ### [BUG-21] Truncated KPI Card Headers & Values on Pace & Forecast Card
   - **Severity:** P2 - High
   - **Target File:** `SprintForecastCard.kt`
   - **Issue:** All three KPI card headers and values truncate (`"EST. FIN..."`, `"FOCUS BU..."`, `"DAILY PA..."`, `"1 block..."`).
   - **Acceptance Criteria:** Use concise single-line KPI labels (`Finish`, `Focus`, `Daily Pace`) and compact values (`1 block/d`) with `maxLines = 1`.
 
-- [ ] ### [BUG-22] Pluralization Grammar Bug & FAB Overlap on Upcoming Queue
+- [x] ### [BUG-22] Pluralization Grammar Bug & FAB Overlap on Upcoming Queue
   - **Severity:** P3 - Medium
   - **Target File:** `SprintForecastCard.kt` / `FocusDashboardScreen.kt`
   - **Issue:** Copy reads `"1 focus blocks/day"` when count is `1`, and the floating `+` button obscures the second queued task (`"d3qj"`) at the bottom.
